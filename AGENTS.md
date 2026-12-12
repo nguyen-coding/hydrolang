@@ -1,0 +1,51 @@
+# AGENTS.md — hydrolang
+
+## What this is
+
+- Hydrolang: new native systems language (`.hyd` sources, `hydro` compiler,
+  target `0.1.0-alpha`), x86-64 + AArch64 Linux ELF. **Specification stage
+  only** — no compiler/runtime/stdlib code, tests, or build system exist yet.
+  Specs live in `docs/` (`PRD.md` is normative for approved decisions;
+  `IMPLEMENTATION_PLAN.md` holds milestones M0–M9). Read those before coding.
+
+## Non-negotiable decisions (do not silently change)
+
+- **Assembly only** for all production components (lexer, parser, AST,
+  semantic/type checker, Hydro IR, optimizer, backends, driver, runtime,
+  stdlib). No C/C++/Rust/Zig/Go/Python. Shell scripts only for build/test
+  orchestration. GNU `as`/`ld` on both targets (ADR-001 in
+  `docs/ARCHITECTURE.md`); generated programs have no libc dependency in
+  v0.1.0 (raw Linux syscalls via runtime `_start`).
+- **Explicit manual memory**, no GC, no hidden heap allocations in generated
+  code. Rules in `docs/MEMORY_MODEL.md`; types/layout in
+  `docs/TYPE_SYSTEM.md`; ABIs/syscall numbers/compat matrix in
+  `docs/ABI.md` — backends must stay ABI-neutral at the IR level.
+- Pipeline: Source → Lexer → Parser → AST → Semantic/TypeChecker → Hydro IR
+  → Optimizer (pass-through in v0.1.0) → per-arch backend → `as` → `ld` → ELF.
+
+## Environment reality (verified Session 01 — re-check before trusting)
+
+- The Session 01 sandbox (Debian 13, x86-64) had **no assembler, linker,
+  binutils, gcc, python, or make** — only coreutils/bash/node/perl/git.
+  M0 (toolchain validation spike) is the gate for all implementation; do not
+  claim any build/test result you did not actually execute, and do not
+  install packages without explicit approval.
+- There are **no established build/test/lint commands yet**. When M0/M1 land,
+  record the exact commands (incl. how to run one test) here and in
+  `README.md` after running them. Never commit `*.o`, `*.ali`, `*.elf`, or
+  `build/` artifacts.
+
+## Working rules
+
+- Inspect files before modifying; never overwrite/delete existing work
+  without approval. Distinguish Implemented / Approved-spec / Proposed /
+  Future (labels defined in `docs/PRD.md`) — never describe unimplemented
+  features as done. Fix spec contradictions in `docs/` first, then code.
+- One architecture-independent spec/IR; backends in
+  `compiler/backend/x86_64/` and `compiler/backend/aarch64/` never share
+  instruction-selection code. Small, independently testable milestones only
+  (M0 first — see `docs/IMPLEMENTATION_PLAN.md` §7).
+- No performance claims without the benchmark protocol in
+  `docs/IMPLEMENTATION_PLAN.md` §6; correctness before optimization.
+- Keep this file to verified, high-signal facts; replace stale sections
+  rather than accumulating alongside them.

@@ -1,5 +1,11 @@
 # Object file
 *.o
 
-# Ada Library Information
+# Ada Library Information (legacy from initial commit; superseded by the
+# Assembly-only decision — retained harmlessly)
 *.ali
+
+# Hydrolang build artifacts
+/build/
+/hydro
+*.elf
