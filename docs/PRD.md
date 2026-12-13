@@ -1,20 +1,32 @@
 # Hydrolang — Product Requirements Document (PRD)
 
-Status key used in all specifications:
-- **[Approved]** — non-negotiable decision from the project brief (Session 01 input).
-- **[Proposed]** — design defined in Session 01, pending implementation proof; may change.
-- **[Future]** — explicitly out of the v0.1.0 scope.
-- **[Unresolved]** — open decision; do not implement against an assumption.
+- **Purpose:** product identity, approved scope, and non-negotiable decisions.
+- **Scope:** what Hydrolang is/is not for v0.1.0; detail lives in the spec docs.
+- **Status:** DECIDED/SPECIFIED per `DECISION_LOG.md` (Session 01.1 freeze).
+- **Verification:** traceability REQ-01…12 (`DECISION_LOG.md` §2).
 
-## 1. Identity [Approved]
+Status taxonomy used in all specifications (Session 01.1):
+- **DECIDED** — frozen decision (see `DECISION_LOG.md` HYD-DEC-*).
+- **SPECIFIED** — fully specified on paper, not yet implemented/verified.
+- **PROPOSED** — candidate design; may change before its milestone.
+- **UNRESOLVED** — open; do not implement against an assumption.
+- **EXPERIMENTAL** — to be settled by a named experiment (e.g. M0).
+- **IMPLEMENTED** — code exists. **VERIFIED** — tests executed with recorded evidence.
+- **DEFERRED** — explicitly post-v0.1.0.
+Legacy Session 01 labels map: `[DECIDED]`→DECIDED, `[Proposed]`→SPECIFIED
+where frozen in 01.1, `[DEFERRED]`→DEFERRED, `[Unresolved]`→DECIDED/DEFERRED
+per `DECISION_LOG.md`. SPECIFIED never implies IMPLEMENTED or VERIFIED.
+
+## 1. Identity [DECIDED]
 
 | Item | Value |
 |---|---|
 | Project | Hydrolang |
 | Source extension | `.hyd` |
 | Compiler executable | `hydro` |
+| Project configuration | `hydro.toml` (`RUNTIME_AND_STDLIB.md` §5) |
 | Current target version | `0.1.0-alpha` (target only — not reached; see §7) |
-| Category | Lightweight Systems / Embedded / Reactive / Dataflow |
+| Category | Lightweight Systems & Dataflow (dataflow/reactive are long-term characteristics — §4) |
 | Typing | Static and strong |
 | Compilation | Native machine code |
 | Memory model | Explicit manual memory management, no garbage collector |
@@ -23,7 +35,7 @@ Status key used in all specifications:
 | Slogan | "Lightweight by Nature. Powerful by Composition." |
 
 Scientific inspiration is hydrogen: lightweight, essential, composable,
-efficient, adaptable. Translated into engineering priorities [Approved]:
+efficient, adaptable. Translated into engineering priorities [DECIDED]:
 minimal compiler/runtime overhead, minimal executable size, efficient memory
 use, explicit memory control, native compilation, modular architecture,
 library-oriented development, predictable execution costs.
@@ -37,7 +49,7 @@ Systems/embedded programmers who need dataflow and reactive composition
 without the runtime weight of a GC, VM, or mandatory libc/LLVM dependency,
 and who want predictable costs and explicit ownership of memory.
 
-## 3. Non-negotiable architecture [Approved]
+## 3. Non-negotiable architecture [DECIDED]
 
 1. **Assembly-only production code.** Lexer, parser, AST, semantic analysis,
    type checker, Hydro IR, optimizer, native code generators, compiler
@@ -62,16 +74,16 @@ and who want predictable costs and explicit ownership of memory.
 Hybrid: systems + embedded + dataflow + reactive. Dataflow/reactive
 capabilities are distinguishing goals, but **[Approved ordering]** the
 foundational compiler is built first; dataflow/reactive features are
-**[Future]** beyond v0.1.0.
+**[DEFERRED]** beyond v0.1.0.
 
 ### 4.1 v0.1.0 feature set [Approved target]
 
 Variables, constants, primitive types, functions, calls, arithmetic,
 boolean expressions, conditions, loops, structures, pointers, arrays,
 modules, imports, exports, return values, basic error handling
-(return-code propagation; a `Result`-style mechanism is **[Unresolved]**).
+(return-code propagation in v0.1.0; `Result<T>` DEFERRED — HYD-DEC-012).
 
-### 4.2 Explicitly out of v0.1.0 [Future]
+### 4.2 Explicitly out of v0.1.0 [DEFERRED]
 
 Classes/inheritance, generics, closures, garbage collection, exceptions,
 unicode strings, multithreading, self-hosting bootstrap guarantees,
@@ -86,7 +98,7 @@ No implicit conversion between incompatible numeric types.
 ## 6. Performance requirements [Approved policy]
 
 Performance claims require the measurement protocol in
-`IMPLEMENTATION_PLAN.md` §6 (compiler/generated binary size, peak RSS,
+`BENCHMARK_STRATEGY.md` (compiler/generated binary size, peak RSS,
 startup/compile/execute time, allocation count, runtime dependencies,
 equivalent algorithms and environments). Correctness precedes optimization:
 no optimization work before the corresponding correctness tests exist.

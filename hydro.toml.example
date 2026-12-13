@@ -1,0 +1,14 @@
+# Hydrolang project configuration — example (see docs/RUNTIME_AND_STDLIB.md §5)
+# Copy to hydro.toml when building a project directory with `hydro build`.
+# Not yet validated by an implementation: hydro does not exist yet (Session 01.1).
+
+[project]
+name = "my-app"
+version = "0.1.0"
+
+[target]
+arch = "x86_64-linux"        # or "aarch64-linux"
+
+[build]
+entry = "src/main.hyd"
+output = "my-app"            # optional; default = project name

@@ -1,6 +1,13 @@
-# Hydrolang — Compiler Architecture
+# Hydrolang — Compiler Architecture (Session 01.1 revision)
 
-## 1. Pipeline [Approved]
+- **Purpose:** concrete module boundaries, data structures, and interfaces
+  precise enough for two independent implementers to connect components.
+- **Scope:** the `hydro` compiler, its toolchain integration, and the
+  runtime/stdlib boundary (detail: `RUNTIME_AND_STDLIB.md`, `HYDRO_IR.md`).
+- **Status:** SPECIFIED (HYD-DEC-013/014). Nothing implemented.
+- **Verification:** per-component tests in §9; milestones M1–M10.
+
+## 1. Pipeline [DECIDED]
 
 ```text
 Source (.hyd)
@@ -32,13 +39,13 @@ local (not `.globl`).
 | `compiler/backend/x86_64/` | Hydro IR | x86-64 GNU-as source | Instruction selection, register allocation, frame laying, syscalls (`ABI.md`) |
 | `compiler/backend/aarch64/` | Hydro IR | AArch64 GNU-as source | Same, independently; never shares instruction-selection code with x86-64 |
 | `runtime/` | — | `_start`, exit, write, alloc/free | Minimal no-libc runtime linked into **generated programs** |
-| `std/` | — | Assembled library builtins (per-arch, under `platform/`-style split) | Assembly only per §2.1 of the brief (e.g. `io.println` as a runtime-backed builtin). Hydrolang-source stdlib modules are **[Future]** and require an explicit decision, since they sit against the assembly-only rule |
+| `std/` | — | Assembled library builtins (per-arch, under `platform/`-style split) | Assembly only (e.g. `io.println` = ordinary call to Assembly stdlib `std_io__println`, HYD-DEC-009). Hydrolang-source stdlib modules are **[DEFERRED]** (require a new decision vs the assembly-only rule) |
 
 Directory map (proposed structure, adapted): `compiler/{frontend,semantic,
 ir,optimizer,backend/{x86_64,aarch64},driver}`, `runtime/`, `std/`,
 `platform/`, `tests/`, `examples/`, `docs/`.
 
-## 3. Hydro IR [Proposed v0.1.0 design]
+## 3. Hydro IR [DECIDED — full spec in `HYDRO_IR.md`]
 
 - Module = list of functions + static data (string literals, globals).
 - Function = typed signature + basic blocks. Each block: label, list of
@@ -49,7 +56,7 @@ ir,optimizer,backend/{x86_64,aarch64},driver}`, `runtime/`, `std/`,
   `call`, `alloca` (stack slot), `cast` (typed), `gep`-style pointer offset
   for arrays/structs with field offsets recorded from `TYPE_SYSTEM.md`.
 - **Non-SSA for v0.1.0** (no φ-nodes): mutable virtual registers simplify
-  the Assembly implementation. SSA is **[Future]** only if proven needed.
+  the Assembly implementation. SSA is **[DEFERRED]** only if proven needed.
 - IR contains no physical registers, syscall numbers, or target types;
   integer widths and float kinds only. Textual IR dump format is the
   golden-test surface for milestones M2–M4.
@@ -60,11 +67,11 @@ ir,optimizer,backend/{x86_64,aarch64},driver}`, `runtime/`, `std/`,
 ## 4. Source locations and diagnostics
 
 Every token/AST node/IR instruction carries `SourceLoc { file_id: u32,
-line: u32, col: u32 }` (byte offset optional **[Unresolved]**). Diagnostics
+line: u32, col: u32, byte_offset: u32 }` (16 bytes, `HYDRO_IR.md` §3) **[DECIDED]**. Diagnostics
 are emitted by the driver:
 `file.hyd:LINE:COL: error: message`. First error stops the pipeline stage;
 no partial executable is produced. Semantic errors are never recovered from
-in v0.1.0 (no error recovery **[Proposed]** — keeps the Assembly parser small).
+in v0.1.0 (no error recovery **[SPECIFIED]** — keeps the Assembly parser small).
 
 ## 5. Error propagation and memory ownership (compiler-internal)
 
@@ -78,12 +85,12 @@ in v0.1.0 (no error recovery **[Proposed]** — keeps the Assembly parser small)
   the temp file. Arenas are bump-allocated from one compiler heap region
   released wholesale at process exit (`MEMORY_MODEL.md` §6); stages never
   free individual nodes in v0.1.0. This is a deliberate simplicity/resource
-  trade-off to be measured (compiler peak RSS, §6 of the plan) and revisited
+  trade-off to be measured (compiler peak RSS, `BENCHMARK_STRATEGY.md`) and revisited
   only with data.
 - Symbol table: hash table in the semantic arena; string interning owned by
-  the lexer arena. **[Proposed]** — capacities decided at implementation.
+  the lexer arena. **[SPECIFIED]** — capacities decided at implementation.
 
-## 6. Register allocation (backend responsibility) [Proposed]
+## 6. Register allocation (backend responsibility) [SPECIFIED]
 
 v0.1.0: naive allocation — virtual registers assigned to a fixed
 caller-saved pool with stack spill slots, per-function frame layout computed
@@ -93,11 +100,12 @@ IR changes. Both backends implement allocation independently.
 
 ## 7. ADRs
 
-- **ADR-001:** GNU `as`/`ld` on both targets (only single-dialect option;
-  NASM cannot target AArch64). See `ABI.md` §1.
-- **ADR-002:** No libc in generated programs for v0.1.0; raw Linux syscalls
-  via runtime `_start` (`ABI.md` §3).
-- **ADR-003:** Non-SSA Hydro IR for v0.1.0 (§3).
+- **ADR-001 → HYD-DEC-003:** GNU `as`/`ld` on both targets, static non-PIE,
+  `.intel_syntax noprefix` on x86-64 (only single-dialect option; NASM
+  cannot target AArch64). See `ABI.md` §1/§6.
+- **ADR-002 → HYD-DEC-003:** No libc in generated programs for v0.1.0; raw
+  Linux syscalls via runtime `_start` (`ABI.md` §3).
+- **ADR-003 → HYD-DEC-013:** Non-SSA Hydro IR for v0.1.0 (`HYDRO_IR.md`).
 - Environment caveat: **no assembler/linker existed in the Session 01
   sandbox**, so ADR-001/002 are decisions on paper, unverified by execution.
   M0 closes this gap.
@@ -111,3 +119,39 @@ IR changes. Both backends implement allocation independently.
   (`GRAMMAR.md` §1) — flagged as the highest-risk lexical decision.
 - brief `io.println` vs `std.io` import: alias = last segment
   (`LANGUAGE_SPEC.md` §1).
+
+## 9. Per-component specification [DECIDED — HYD-DEC-014]
+
+For each component: Responsibility / Input → Output / Internal structures /
+Errors & locations / Tests / Completion. All components: status-return
+convention §5, `SourceLoc` on every node (§4), Assembly per arch split,
+tests per `TESTING_STRATEGY.md`.
+
+| Component | Responsibility · I/O · Structures | Errors | Tests · Completion |
+|---|---|---|---|
+| Source manager (`frontend/source.s`) | Read file, own buffer+lines table; `path → SourceFile{id, buf, len, line_starts[]}` | IO error (driver level) | M1: reads fixtures incl. CRLF/empty; done when lexer consumes it |
+| Lexer (`frontend/lexer.s`) | `GRAMMAR.md` §1; `Token{kind:u32, text_ptr, text_len, loc}` (24 B); NEWLINE tokens emitted, parser applies continuation | lexical error w/ loc, first error aborts | M1 token-dump goldens; all literal/comment/escape cases |
+| Parser (`frontend/parser.s`) | Recursive descent, 1-token lookahead; AST nodes below | syntax error w/ loc, no recovery (HYD-DEC-004) | M2 AST-dump goldens + invalid fixtures |
+| AST (`frontend/ast.s`) | Arena nodes: `Node{kind:u32, loc, child0..2 ptrs, name_ptr, type_hint, imm:i64}` (48 B convention) | — (owned by parser arena) | M2 dumps stable |
+| Semantic + type checker (`semantic/`) | Scopes (`Scope{parent, symbols[]}`), `Symbol{name, kind(fn/let/var/struct/param), type_id, module, pub}`; imports/exports, struct layout computation, exact-type rules | semantic/type error w/ loc | M3 pos/neg fixtures; layout table frozen |
+| Hydro IR (`ir/`) | `HYDRO_IR.md` structures + verifier | IR validation failure = internal error | M4 IR-dump goldens + verifier negatives |
+| Optimizer (`optimizer/`) | Identity in v0.1.0; pass interface = `fn(ir_module*) -> status`, individually toggleable | pass must preserve verifier rules | M9: pass-through proven by unchanged goldens |
+| Backend interface (`backend/common` spec only) | `lower(ir, target) -> asm_text`; shared *specification* (this doc + `HYDRO_IR.md`), **zero shared code** between arch backends | backend error w/ IR loc | M5/M6 parity fixtures |
+| x86-64 backend (`backend/x86_64/`) | SysV lowering, naive regalloc (caller-saved pool + spill slots), frame layout, `.intel_syntax noprefix` emission | — | M5 exit-code fixtures; `add(40,2)=42` |
+| AArch64 backend (`backend/aarch64/`) | AAPCS64 lowering, independent regalloc/frames | — | M6 same fixtures under qemu |
+| RegAlloc (×2, in each backend) | VReg→physreg/spill assignment computed pre-emission; frame size/alignment from `ABI.md` §2 | spill exhaustion = internal error | M5/M6 call-heavy fixtures |
+| Toolchain/driver (`driver/`) | CLI (`LANGUAGE_SPEC.md` §6), `hydro.toml` subset parser, invokes `as`/`ld` via fork/exec, owns temp `.s` files, diagnostics format | CLI/IO errors → usage + exit≠0 | M9 CLI tests; M10 e2e |
+| Runtime (`runtime/`, per-arch) | `_start`, exit, arena allocator (`RUNTIME_AND_STDLIB.md` §4) | alloc fail → `null` | M0/M7 native tests |
+
+Dependencies flow strictly downward (driver → frontend → semantic → IR →
+optimizer → backend → toolchain); runtime/stdlib Assembly is linked into
+*generated* programs, never into `hydro` itself except `_start`-independent
+helpers the compiler's own arena reuses (compiler arena is driver-internal).
+
+## 10. Optimization pass ordering [DECIDED]
+
+v0.1.0: single identity pass. Post-v0.1.0 ordering rule (for future passes):
+constant folding → dead-code elimination → copy propagation, each followed
+by IR verification; a pass that changes golden output requires reviewed
+fixture updates. No pass runs in a release build without its own tests +
+benchmark evidence (`BENCHMARK_STRATEGY.md`).

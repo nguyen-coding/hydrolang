@@ -1,136 +1,107 @@
-# Hydrolang — Implementation Plan for Compiler v0.1.0
+# Hydrolang — Implementation Plan for Compiler v0.1.0 (Session 01.1 rewrite)
 
-Target: `hydro` compiling `.hyd` sources to native Linux ELF executables for
-x86-64 and AArch64, feature set per `PRD.md` §4.1. Every milestone is
-independently testable; do not start a milestone whose dependency gate fails.
-No milestone is "done" without its tests executed and outputs recorded.
+- **Purpose:** executable task list M0–M10; every milestone independently
+  testable with measurable acceptance criteria. Do not start a milestone
+  whose prerequisites fail. "Done" requires executed tests with recorded
+  environment + results (`TESTING_STRATEGY.md`).
+- **Status:** SPECIFIED. No milestone is started; M0 is blocked on toolchain
+  installation approval (`ABI.md` §8).
 
-## Milestones
+## M0 — Toolchain Validation (GATE)
+- **Objective:** prove GNU `as`/`ld` on both targets build and run a minimal `_start`.
+- **Prerequisites:** approval to install `binutils`, `binutils-aarch64-linux-gnu`, `qemu-user` (absent Session 01/01.1).
+- **Tasks:** 1) x86-64 `_start` (exit 42) assembled `.intel_syntax noprefix`, linked static non-PIE, run. 2) AArch64 equivalent (`svc`, x8=93), run under `qemu-aarch64`. 3) Calling-convention probe: `add40_2` across a call boundary both targets. 4) Record exact `as`/`ld` command lines + versions in `tests/toolchain/README.md`; amend `ABI.md` if defaults differ.
+- **Files:** `platform/x86_64/linux/_start.s`, `platform/aarch64/linux/_start.s`, `tests/toolchain/run.sh`.
+- **Interfaces:** none (spike); freezes dialects/flags for M5/M6.
+- **Tests:** exit codes == 42 both targets; `readelf -h` Machine=`Advanced Micro Devices X86-64` / `AArch64`, Entry=`_start`; `main`->300 truncation probe == 44.
+- **Acceptance:** all above pass on the recorded machine; results logged.
+- **Failure cases:** assembler rejects dialect directive → record, adjust §ABI dialect decision via DECISION_LOG amendment before proceeding.
+- **Risks:** sandbox stays toolchain-free (blocks everything); cross-binutils quirks.
+- **Deliverable:** working spike + logged commands/versions. **Next:** M1.
 
-### M0 — Toolchain validation spike (GATE for everything) 🚧 BLOCKED in Session 01 sandbox
-- **Objective:** prove GNU `as` + `ld` (both targets) assemble/link/run a
-  minimal `_start` that exits with code 42.
-- **Dependencies:** approval to install `binutils`, `binutils-aarch64-linux-gnu`,
-  `qemu-user` (none present in the Session 01 sandbox — see final report §A).
-- **Files:** `platform/x86_64/linux/_start.s`, `platform/aarch64/linux/_start.s`,
-  `tests/toolchain/run.sh` (shell orchestration only).
-- **Interfaces:** none (spike); establishes the exact assembler dialects/invocations.
-- **Acceptance:** `x86_64: ./prog; echo $?` → `42`; AArch64 binary runs under
-  `qemu-aarch64` → `42`; `readelf -h` shows correct `Machine` per target.
-- **Tests:** exit codes above; `readelf` header assertions.
-- **Risks:** sandbox may remain toolchain-free → all later milestones blocked;
-  cross-binutils quirks.
+## M1 — Lexer
+- **Objective:** tokens per `GRAMMAR.md` §1 for the `hydro` host build.
+- **Prerequisites:** M0. **Tasks:** source manager (file read, line table); token kinds enum; identifiers/keywords (frozen list); int/float/char/string literals + escapes; comments; operators; NEWLINE emission; UTF-8 validation; first-error diagnostics `file:line:col`.
+- **Files:** `compiler/frontend/source.s`, `compiler/frontend/lexer.s`, `tests/lexer/`.
+- **Interfaces:** `hydro_lexer_next(state*) -> Token*` (24 B layout, `ARCHITECTURE.md` §9).
+- **Tests:** golden token dumps: literals (dec/hex/bin/underscore), escapes, nested-block-comment error, unterminated string/char, invalid UTF-8, keyword-vs-identifier (`and` is identifier).
+- **Acceptance:** dumps byte-identical for all fixtures; error fixtures exit ≠ 0 with expected location.
+- **Risks:** continuation rules are parser-level — lexer must emit raw NEWLINEs.
+- **Deliverable:** lexer + fixtures. **Next:** M2.
 
-### M1 — Lexer
-- **Objective:** tokenize `.hyd` per `GRAMMAR.md` §1 (incl. NEWLINE terminator).
-- **Dependencies:** M0.
-- **Files:** `compiler/frontend/lexer.s`, token-kind constants in header comments.
-- **Interfaces:** `hydro_lexer_next(state*) -> token*` (§ARCHITECTURE symbols);
-  `Token { kind, text_ptr, text_len, loc }` layout fixed in the file header.
-- **Acceptance:** golden token dumps for fixtures (keywords, literals, comments,
-  unterminated string/char errors with locations).
-- **Tests:** `tests/lexer/` fixtures compared byte-for-byte; error cases exit ≠ 0.
-- **Risks:** newline-token rules vs line continuation (`GRAMMAR.md` §3).
+## M2 — Parser + AST
+- **Prerequisites:** M1. **Tasks:** recursive descent per EBNF (one fn per nonterminal); precedence climbing for binary ops (table `GRAMMAR.md` §3); struct literals; terminator/continuation handling (rules §1); AST arena (48 B nodes); no-recovery first-error abort.
+- **Files:** `compiler/frontend/parser.s`, `compiler/frontend/ast.s`, `tests/parser/`.
+- **Interfaces:** `hydro_parser_parse(tokens*) -> Module*`.
+- **Tests:** AST-dump goldens for every construct; invalid: missing field in literal is M3, here: missing block, `1 and 2`, unbalanced braces, `return\n42` shape.
+- **Acceptance:** goldens match; invalid fixtures rejected with location.
+- **Failure cases:** ambiguity found → amend `GRAMMAR.md` + DECISION_LOG first, then code.
+- **Deliverable:** parser+AST+fixtures. **Next:** M3.
 
-### M2 — Parser + AST
-- **Objective:** recursive-descent parse to AST per `GRAMMAR.md` §2.
-- **Dependencies:** M1. Open spec items: struct literals, `and/or/not` spelling.
-- **Files:** `compiler/frontend/parser.s`, `compiler/frontend/ast.s`.
-- **Interfaces:** `hydro_parser_parse(token_stream*) -> ast_module*`.
-- **Acceptance:** AST text dumps match golden files for all §4.1 constructs.
-- **Tests:** `tests/parser/` golden dumps + syntax-error fixtures.
-- **Risks:** grammar ambiguities discovered here — fix `GRAMMAR.md` first, then code.
+## M3 — Semantic Analysis + Type Checking
+- **Prerequisites:** M2. **Tasks:** symbol tables/scopes; import alias + `pub` enforcement; duplicate-definition errors; struct layout computation (offsets/size/align table shared with backends); literal ladder; exact-type checking incl. `cast` table, index type `usize`, call/return checks, immutable-`let` assignment rejection, struct-literal completeness.
+- **Files:** `compiler/semantic/symtab.s`, `compiler/semantic/checker.s`, `tests/semantic/`, `tests/types/`.
+- **Interfaces:** `hydro_semantic_check(ast*) -> status`; layout table exported to IR/backends.
+- **Tests:** positive fixtures pass `hydro check`; negatives: `i32`→`u32` assignment, `f32` literal to `i32` var, wrong arg type, non-`pub` cross-module access, cyclic import, `return` type mismatch — each with expected `file:line:col`.
+- **Acceptance:** all pos/neg fixtures match expectations.
+- **Deliverable:** checker + fixtures. **Next:** M4.
 
-### M3 — Semantic analysis + type checker
-- **Objective:** scopes, imports/exports, exact-type checking (`TYPE_SYSTEM.md`).
-- **Dependencies:** M2; literal-typing ladder and cast rules frozen beforehand.
-- **Files:** `compiler/semantic/symtab.s`, `compiler/semantic/checker.s`.
-- **Interfaces:** `hydro_semantic_check(ast*) -> status`.
-- **Acceptance:** valid programs pass; each invalid fixture fails with the
-  expected `file:line:col` diagnostic.
-- **Tests:** `tests/semantic/` positive/negative fixtures.
-- **Risks:** spec holes (§8 of `LANGUAGE_SPEC.md`) — resolve in docs, not code.
+## M4 — Hydro IR
+- **Prerequisites:** M3. **Tasks:** type/struct tables; AST→IR lowering (blocks for if/while/short-circuit, GEP offsets from layout table); IR verifier (5 rules, `HYDRO_IR.md` §5); text dump.
+- **Files:** `compiler/ir/emit.s`, `compiler/ir/verify.s`, `tests/ir/`.
+- **Interfaces:** `hydro_ir_emit(ast*) -> IRModule*`, `hydro_ir_dump(mod, out*)`.
+- **Tests:** IR goldens incl. `HYDRO_IR.md` §7 example; verifier negatives (hand-corrupted IR rejected).
+- **Acceptance:** dumps match frozen format; verifier catches each rule violation.
+- **Deliverable:** IR + fixtures. **Next:** M5.
 
-### M4 — Hydro IR emission
-- **Objective:** checked AST → Hydro IR (`ARCHITECTURE.md` §3), text dump.
-- **Dependencies:** M3. **Files:** `compiler/ir/emit.s`.
-- **Interfaces:** `hydro_ir_emit(checked_ast*) -> ir_module*`.
-- **Acceptance:** IR dumps for fixtures match golden files; verifier-less
-  sanity: every block ends with a terminator.
-- **Tests:** `tests/ir/` golden dumps.
-- **Risks:** IR design churn — freeze §3 before coding.
+## M5 — x86-64 Backend
+- **Prerequisites:** M0, M4. **Tasks:** instruction selection (SysV); naive regalloc + spill slots; frame layout (16 B alignment, no red-zone reliance); `.intel_syntax noprefix` emission; `.rodata` literals; invokes `as`/`ld`.
+- **Files:** `compiler/backend/x86_64/lower.s`, `runtime/_start_x86_64.s`, `tests/backend_x86_64/`.
+- **Interfaces:** `hydro_x86_64_lower(ir*, out*) -> status`.
+- **Tests:** programs exiting 42 (`add(40,2)`, loop sum, calls with 7 args, float arg), struct-offset probe; ABI plan `ABI.md` §7 items 2–5,7,8 (x86 half).
+- **Acceptance:** `.s` goldens reviewed; binaries run with expected exit codes.
+- **Risks:** stack-alignment bugs; regalloc spills. **Deliverable:** backend. **Next:** M6.
 
-### M5 — x86-64 backend
-- **Objective:** IR → GNU-as x86-64 for: constants, arithmetic, calls,
-  `if`/`while`, locals. `main -> i32` exit works end-to-end.
-- **Dependencies:** M0, M4. **Files:** `compiler/backend/x86_64/lower.s`,
-  extends `runtime/` `_start`.
-- **Interfaces:** `hydro_x86_64_lower(ir_module*, out_buf*) -> status`.
-- **Acceptance:** fixture programs assemble, link, exit with expected codes
-  (e.g. `return 40 + 2` → exit 42).
-- **Tests:** `tests/backend_x86_64/` run-and-check-exit-code; `readelf` sanity.
-- **Risks:** register allocation naivety; SysV stack alignment bugs.
+## M6 — AArch64 Backend
+- **Prerequisites:** M5 (lessons), M0 AArch64 path. **Tasks:** AAPCS64 lowering independently; `bl`/page relocations; qemu run harness.
+- **Files:** `compiler/backend/aarch64/lower.s`, `runtime/_start_aarch64.s`, `tests/backend_aarch64/`.
+- **Interfaces:** `hydro_aarch64_lower(ir*, out*) -> status`. **Tests:** identical fixture corpus as M5 under `qemu-aarch64`.
+- **Acceptance:** exit-code parity with M5 on every fixture. **Risks:** AAPCS64 subtleties. **Next:** M7.
 
-### M6 — AArch64 backend
-- **Objective:** parity with M5 for AArch64 (independent implementation).
-- **Dependencies:** M5 lessons, M0 AArch64 path. **Files:** `compiler/backend/aarch64/lower.s`.
-- **Interfaces:** `hydro_aarch64_lower(ir_module*, out_buf*) -> status`.
-- **Acceptance:** same fixtures pass under `qemu-aarch64`; exit codes match M5.
-- **Tests:** `tests/backend_aarch64/` (shared fixture corpus with M5).
-- **Risks:** AAPCS64 subtleties; no native hardware in sandbox.
+## M7 — Memory Foundation
+- **Prerequisites:** M5 (+M6). **Tasks:** arena allocator `runtime/alloc_<arch>.s` (mmap chunks, `alloc` null-on-fail, `free` no-op, `arena_reset`); pointer/array/struct ops end-to-end (M5/M6 backends extended: GEP patterns, LOAD/STORE widths per type); zero-fill example in `std.mem` DEFERRED unless free.
+- **Files:** `runtime/alloc_x86_64.s`, `runtime/alloc_aarch64.s`, backend patches, `tests/memory/`, `examples/pointers.hyd`.
+- **Tests:** malloc-casted struct field writes read back; arena growth past 64 KiB; `alloc` failure path (huge request → null checked); layout probes both targets; double-`free` no-op under arena.
+- **Acceptance:** all pass both targets; semantics match `MEMORY_MODEL.md` §4.2 examples.
+- **Risks:** mmap arg registers per arch (6 args both — verify), chunk bookkeeping bugs.
 
-### M7 — Native executable end-to-end + `std.io`
-- **Objective:** `hydro hello.hyd -o hello` runs and prints
-  `Hello, Hydrolang!`; driver CLI complete for the two targets.
-- **Dependencies:** M5 (+M6 for ARM). **Files:** `compiler/driver/main.s`,
-  `runtime/` write/exit, `std/io.s` (Assembly builtin, per-arch).
-- **Interfaces:** CLI: `hydro <input.hyd> -o <output> [--target x86_64-linux|aarch64-linux]`.
-- **Acceptance:** stdout byte-exact; wrong target/unknown flag exits ≠ 0 with usage.
-- **Tests:** `tests/e2e/` hello + error-path fixtures.
-- **Risks:** syscall/`.rodata` string layout bugs.
+## M8 — Core Standard Library
+- **Prerequisites:** M7. **Tasks:** `std/io_<arch>.s` (`println` via write syscall + `'\n'`, partial-write loop); link-on-import rule in driver; integer-formatting DEFERRED decision recorded first if attempted.
+- **Files:** `std/io_x86_64.s`, `std/io_aarch64.s`, `tests/stdlib/`, `examples/hello.hyd`.
+- **Interfaces:** `std_io__println(ptr, len)` per `RUNTIME_AND_STDLIB.md` §2.
+- **Tests:** hello-world stdout byte-exact (`Hello, Hydrolang!\n`); no-import program contains no io code (`nm` check); long string > pipe buffer partial writes.
+- **Acceptance:** above pass both targets. **Next:** M9.
 
-### M8 — Memory model basics
-- **Objective:** pointers (`&`, `*`), arrays, structs (layout per
-  `TYPE_SYSTEM.md`), static memory, `alloc`/`free` runtime (mechanism per ADR).
-- **Dependencies:** M7; provenance + allocator decisions closed.
-- **Files:** backend extensions, `runtime/alloc.s`, `examples/` pointer/array demos.
-- **Acceptance:** struct/array/pointer fixtures produce expected exit codes/output
-  on both targets; layout assertions via compiled probes (offset prints).
-- **Tests:** `tests/memory/` both-target runs.
-- **Risks:** the largest ABI-adjacent risk; layout divergence between backends.
+## M9 — Compiler CLI
+- **Prerequisites:** M8. **Tasks:** subcommands `build/run/check/version/help` (`LANGUAGE_SPEC.md` §6); `hydro.toml` subset parser (hand-written, unknown-key = error); target/output flags; run = build + fork/exec/wait child, propagate exit status; temp-file cleanup.
+- **Files:** `compiler/driver/main.s`, `compiler/driver/config.s`, `tests/cli/`.
+- **Tests:** each subcommand happy+error paths; wrong target/flag → usage+exit≠0; `hydro run` returns child's 42; build via `hydro.toml` and via single file.
+- **Acceptance:** CLI surface exactly as specified; only implemented commands documented. **Next:** M10.
 
-### M9 — Core libraries, examples, benchmark harness
-- **Objective:** minimal `std/` beyond `io`, `examples/hello.hyd`,
-  benchmark script + baselines (§6). Optimizer remains pass-through.
-- **Dependencies:** M8. **Files:** `std/`, `examples/`, `tests/bench/`.
-- **Acceptance:** benchmarks run and record (not necessarily "win") metrics;
-  no performance claim without the §6 protocol.
-- **Risks:** premature optimization — forbidden before correctness (§6).
+## M10 — Integration and Release
+- **Prerequisites:** M9. **Tasks:** full corpus both targets in CI-style script; reproducible-build check (two builds byte-identical, recorded); docs accuracy pass (remove SPECIFIED→IMPLEMENTED upgrades only with evidence); benchmark baselines recorded per `BENCHMARK_STRATEGY.md` (no claims without data); release packaging notes.
+- **Files:** `tests/run_all.sh`, `docs/` amendments, release notes.
+- **Acceptance:** M0–M9 suites green on recorded envs; `hydro 0.1.0-alpha` report issued honestly per category.
+- **Failure cases:** any red suite blocks release; document as known issue.
 
-Future (post-v0.1.0): dataflow/reactive constructs, generics, `Result<T>`,
-SSA/optimizer passes, additional OS targets.
+## 6. Benchmarks
+Protocol in `BENCHMARK_STRATEGY.md` (supersedes former §6 here).
 
-## 6. Benchmark framework (protocol, no data yet)
+## 7. First coding task (Session 02)
+**Session 02 — M0 Toolchain Validation**, exactly as M0 above, beginning with
+read-only environment diagnostics. Rationale: all production code is Assembly;
+nothing can be assembled until one proven toolchain path exists per target.
 
-Metrics: `hydro` binary size; generated executable size; peak RSS
-(`/usr/bin/time -v` where available); startup, compile, and execution time;
-allocation count (runtime counter); runtime dependencies (`ldd` output —
-expected "not a dynamic executable" for v0.1.0). Comparators: equivalent
-algorithms in C (compiled, e.g. `-O2`) and Rust/Go **if** sandboxes provide
-them — if a comparator toolchain is absent, record "not measured" rather
-than estimating. Same machine, same inputs, ≥5 runs, report median.
-Publication rule: no Hydrolang performance claim without this data attached.
-
-## 7. First coding task (Session 02 entry)
-
-**M0 toolchain spike, x86-64 first, then AArch64** — files, interfaces,
-tests, and acceptance exactly as in M0 above. Only after M0 passes does M1
-(lexer, x86_64 host build of `hydro`) begin. Rationale: every later module
-is Assembly and cannot even be assembled until one assembler/linker path is
-proven on both architectures; the Session 01 sandbox has none installed.
-
-## 8. Definition of done (all milestones)
-
-Code reviewed against `docs/` specs; tests executed in a named environment
-(never claim unrun results); golden files updated only with reviewed diffs;
-spec deviations fixed in specs first (or recorded as ADRs).
+## 8. Definition of done
+Specs-first fixes; executed tests with recorded env/results; golden changes
+reviewed; status labels upgraded only with evidence (`DECISION_LOG.md`).

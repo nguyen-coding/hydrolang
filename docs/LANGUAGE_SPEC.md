@@ -1,37 +1,39 @@
-# Hydrolang — Language Specification (v0.1.0 target)
+# Hydrolang — Language Specification (v0.1.0, FROZEN Session 01.1)
 
-Normative companion: `GRAMMAR.md` (syntax), `TYPE_SYSTEM.md` (types),
-`MEMORY_MODEL.md` (memory). Status labels as in `PRD.md`.
+- **Purpose:** program/module model, statements, functions, compilation/CLI.
+- **Status:** FROZEN (HYD-DEC-004…012). Normative companions:
+  `GRAMMAR.md`, `TYPE_SYSTEM.md`, `MEMORY_MODEL.md`,
+  `RUNTIME_AND_STDLIB.md`. Status taxonomy in `PRD.md`.
 
-## 1. Program structure [Approved]
+## 1. Program structure [DECIDED]
 
 - A program is a set of `.hyd` modules. A module is a sequence of imports
   and declarations (`docs/GRAMMAR.md`).
 - Exactly one module defines the entry point `fn main() -> i32`.
 - `import std.io` makes namespace `io` available (alias = last segment);
   identifiers are then used qualified (`io.println(...)`). Name resolution,
-  shadowing, and cyclic-import rules: **[Proposed]** no shadowing of
+  shadowing, and cyclic-import rules: **[SPECIFIED]** no shadowing of
   imports by locals; cyclic imports are an error.
 - `pub` marks a declaration exported from its module; non-`pub`
   declarations are module-private. Cross-module access to a non-`pub`
   item is a compile error.
 
-## 2. Statements and control flow [Approved]
+## 2. Statements and control flow [DECIDED]
 
 Variables (`let` immutable / `var` mutable), constants, conditions
 (`if`/`else`, condition must be `bool`), loops (`while`, condition `bool`),
-blocks, `return`. No `for`/`break`/`continue` in v0.1.0 **[Proposed scope]** —
-add only if the parser milestone shows they are nearly free; otherwise
-[Future]. No exceptions; "basic error handling" in v0.1.0 means explicit
+blocks, `return`. No `for`/`break`/`continue` in v0.1.0 **[DECIDED scope]** —
+DEFERRED post-v0.1.0 (the frozen grammar has no such productions).
+No exceptions; "basic error handling" in v0.1.0 means explicit
 return-code/error-value propagation by programmer convention plus
-compile-time diagnostics. `Result<T>` syntax is **[Unresolved]**.
+compile-time diagnostics. `Result<T>` is DEFERRED (HYD-DEC-012).
 
 ## 3. Functions
 
 Declared with `fn name(params) -> Type { … }`; omitted return type = `void`.
 Recursion is permitted (native calls). Argument/return types checked
 exactly (`TYPE_SYSTEM.md` §4). Calling a `void` function as a value is an
-error. Function pointers: **[Unresolved]** (see `MEMORY_MODEL.md` §7).
+error. Function pointers/types: DEFERRED (HYD-DEC-011).
 
 ## 4. Expressions
 
@@ -40,39 +42,47 @@ operands must share numeric type (no implicit conversions). Pointers:
 address-of `&`, dereference `*`, indexing, field access `.` — rules in
 `MEMORY_MODEL.md`. String/char/int/float/bool literals per `GRAMMAR.md`.
 
-## 5. Standard library (v0.1.0 minimum) [Proposed]
+## 5. Runtime and standard library [DECIDED — HYD-DEC-009]
 
-- `std.io.println(string_literal)` — writes the literal plus `'\n'` to
-  stdout. Only string literals in v0.1.0 (length known at compile time);
-  printing arbitrary values is [Future].
-- Memory builtins `alloc`/`free` per `MEMORY_MODEL.md` §4 (mechanism
-  **[Unresolved]**).
-- Everything else in `std/` is placeholder until its milestone.
+Boundaries and mechanisms are specified in `RUNTIME_AND_STDLIB.md`.
+Summary: `io.println(literal)` is an ordinary call to Assembly stdlib
+`std_io__println(ptr, len)`, linked only when `std.io` is imported and
+referenced; `alloc`/`free`/`arena_reset` are runtime services (arena,
+null-on-failure, `free` = no-op under the arena — `MEMORY_MODEL.md` §4).
+Generated programs are statically linked, entry `_start`, no libc;
+`main`'s `i32` result becomes the exit status (truncated to 8 bits).
 
-Runtime: the generated program is statically linked, entry `_start`,
-no libc dependency in v0.1.0 (Linux syscall `write`/`exit` — `ABI.md`).
-The `i32` returned from `main` becomes the process exit status.
+## 6. Compilation model and CLI [DECIDED — HYD-DEC-010]
 
-## 6. Compilation model
+```text
+hydro build [FILE.hyd | DIR] [--target x86_64-linux|aarch64-linux] [--output PATH]
+hydro run   [FILE.hyd | DIR] [--target ...] [--output PATH]   # build, then exec the native binary as a child process
+hydro check [FILE.hyd | DIR]                                 # lex+parse+semantic+IR only; no assembly/link
+hydro version                                                # prints "hydro 0.1.0-alpha"
+hydro help                                                   # prints usage
+```
 
-`hydro file.hyd` (driver in `ARCHITECTURE.md`) compiles `.hyd` sources to a
-native executable for the requested target (`x86_64-linux` or
-`aarch64-linux`). Diagnostics carry file/line/column; a failed compile
-produces no executable.
+- `hydro run` compiles and executes the **native artifact** as a child
+  process and returns its exit status. It is never an interpreter.
+- Directory builds read `hydro.toml` (`RUNTIME_AND_STDLIB.md` §5).
+- Diagnostics are `file:line:col: error: message` on stderr; the driver
+  exits non-zero on any failure and leaves no partial executable.
+- Only commands the implementation actually supports may be documented as
+  working; until M9, `hydro --help` output is the source of truth.
 
 ## 7. Reserved/future surface
 
 Dataflow/reactive constructs, generics, closures, classes, exceptions,
-traits/interfaces: **[Future]**. Keywords for them must not be silently
+traits/interfaces: **[DEFERRED]**. Keywords for them must not be silently
 repurposed once this spec stabilizes (backward-compatibility rule,
 engineering rules in the project brief).
 
-## 8. Open specification questions (block their milestones)
+## 8. Resolved in Session 01.1 (was: open questions)
 
-1. Integer literal typing ladder (`TYPE_SYSTEM.md` §2).
-2. Cast syntax/semantics and pointer provenance (`TYPE_SYSTEM.md` §6,
-   `MEMORY_MODEL.md` §2).
-3. Struct literal syntax (`GRAMMAR.md` §3).
-4. `and/or/not` vs `&&/||/!` spelling; line-continuation rule.
-5. Default allocator mechanism (`MEMORY_MODEL.md` §4).
-6. Error-handling type (`Result<T>`?) beyond return codes.
+All six former open questions are DECIDED — see `DECISION_LOG.md`:
+literal ladder + casts (`TYPE_SYSTEM.md` §2/§5), struct literals +
+continuation + operator spelling (`GRAMMAR.md` §1/§3), allocator = arena
+with allocator-specific `free` (`MEMORY_MODEL.md` §4), provenance
+(`MEMORY_MODEL.md` §2), error handling = return codes in v0.1.0 with
+`Result<T>` DEFERRED (HYD-DEC-012). Remaining openitems are experiments,
+not contradictions: ABI verification at M0 (`ABI.md` §7, P1-1).
