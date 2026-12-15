@@ -49,8 +49,9 @@ register protocol to implement, and declaring one is out of scope.
 - **Integer/pointer arguments** (classes INTEGER): registers in order
   `rdi, rsi, rdx, rcx, r8, r9`; the 7th and later integer-class arguments go
   on the stack, 8 bytes per slot, first stack argument at the lowest address
-  (`[rsp]` at the call site before the return address is pushed — callers
-  push right-to-left so the first stack arg ends at the lowest address).
+  (it is `[rsp]` at the call site before `call` pushes the return address —
+  callers push right-to-left so it ends lowest; the callee therefore finds
+  it at `[rsp+8]` on entry, the next at `[rsp+16]`, and so on).
 - **Floating arguments** (classes SSE/SSEUP scalar): `xmm0`–`xmm7` (low 32
   bits for `f32`, low 64 for `f64`), then stack slots of 8 bytes each with
   the value in the low bits (Hydrolang stack-slot rule, §2.3 note).

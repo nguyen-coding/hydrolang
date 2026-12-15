@@ -131,3 +131,59 @@ CALL/ALLOCA complete; ABI independent per arch; memory coherent (§4.3);
 runtime/stdlib boundaries explicit; roadmap dependencies match; every
 requirement has a verification method (§3); no P0 contradictions (§4);
 statuses honest (nothing VERIFIED/IMPLEMENTED).
+
+## 7. Session 01.3 — Final audit and baseline freeze (2026-12-15)
+
+Independent re-audit of the Session 01.2 baseline at commit `ef3723571c42afa407ca06d682964bb55ff925e6`
+(HEAD of `main`, tree clean at audit start). Method: full re-read of
+`DATA_LAYOUT.md`, `GRAMMAR.md`, `HYDRO_IR.md` and the 01.2 diff for the
+remaining documents; scripted recalculation of every layout table
+(offsets/alignments/overlaps), token-enum completeness (0..47), AST
+kind completeness (1..34); targeted greps for stale references and
+contradictions. Session 01.2's P0 repairs (P0-1…P0-10) were each
+re-verified against the current text and **hold** — no regression found.
+New findings from this audit (all corrected in-session except where noted):
+
+| ID | Severity | Location | Finding | Correction |
+|---|---|---|---|---|
+| F-01.3-01 | P1 | `GRAMMAR.md` §1.5 | Self-contradiction: "`1i32` lexes as INT then IDENT → syntax error" vs "digit sequence followed by a letter is a lexical error" — two lexer implementers would diverge | Letter-after-number is a lexical error; malformed exponent (`1e`) likewise (§1.6) |
+| F-01.3-02 | P1 | `GRAMMAR.md` §3.2 | Newline between condition/header and `{` unaddressed — determinate only by inference | Explicit syntax-error rows for condition→`{` and declaration-header→`{` |
+| F-01.3-03 | P2 | `GRAMMAR.md` §6 vs `TYPE_SYSTEM.md` §2 | Const-expr "literals" implicitly included string literals, which the type system rejects as module constants | String literals explicitly excluded from constant expressions |
+| F-01.3-04 | P2 | `DATA_LAYOUT.md` §4 | `line_count` referenced by invariants but not stored; sentinel-scan derivation is ambiguous for files ending in a newline (final empty line start == len == sentinel) | Offset 4 is now `line_count: u32` (HYD-DEC-021); size unchanged |
+| F-01.3-05 | P2 | `HYDRO_IR.md` §4.2 | "integer type" operand class undefined for `CHAR`/`BOOL` | Explicit verifier-enforced operand classes (CHAR in unsigned set only; BOOL never arithmetic; CONST bool imm ∈ {0,1}) |
+| F-01.3-06 | P2 | `MEMORY_MODEL.md` §4.3 | Undefined term "arena maximum chunk policy" | Clause removed; overflow defined by the growth round-up check |
+| F-01.3-07 | P3 | `PRD.md`, `README.md`, `IMPLEMENTATION_PLAN.md` | Stale references (REQ-01…12; ABI §7 for verification plan now §8) | Updated |
+| F-01.3-08 | P3 | `GRAMMAR.md` §1.3/§3.2/§5, `ABI.md` §2.1 | Stray `;`, vague "left/larger", callee stack-arg address unstated | Wording fixed (callee: first stack arg at `[rsp+8]`) |
+
+### 7.1 Repository inventory at audit (Phase 0 evidence)
+
+| Item | Actual state |
+|---|---|
+| Repository | `nguyen-coding/hydrolang` (origin github.com) |
+| Branch | `main` |
+| HEAD SHA | `ef3723571c42afa407ca06d682964bb55ff925e6` (Session 01.2) |
+| Working tree | clean at start; spec edits only during 01.3 |
+| Specification files | 16 in `docs/` (incl. DATA_LAYOUT, SPECIFICATION_AUDIT) + README/AGENTS/CONTRIBUTING |
+| Implementation files | none (`.gitkeep` placeholders only) |
+| Test infrastructure | none (`tests/README.md` only); no CI (`.github/` absent) |
+| Toolchain in environment | **absent**: no `as`/`ld`/`gcc`/`clang`/`make`/`qemu-aarch64`/`readelf`; no WSL distro (Windows x64 host) |
+
+### 7.2 Unresolved items carried forward (unchanged from §5)
+
+- P1-1 (UNRESOLVED until M0): psABI/AAPCS64 full-text re-verification and
+  the recorded Hydrolang stack-slot deviation — the spec is implementable
+  as written for Hydrolang-to-Hydrolang calls; M0 closes this by execution.
+- M0 execution itself: BLOCKED on toolchain installation approval.
+- Deferred (decided, not blockers): register-classified structs, general
+  heap, generics/function pointers, future-keyword reservation.
+
+### 7.3 M0 readiness decision (Session 01.3)
+
+**READY FOR M0 WITH DOCUMENTED NON-BLOCKING ISSUES**
+
+Rationale: no P0 contradiction remains (all 01.2 P0 repairs re-verified;
+01.3 findings were P1/P2 wording-and-edge defects, corrected above).
+The one open technical item, P1-1, is precisely what M0 exists to resolve
+and does not block *starting* M0. The environmental prerequisite
+(approved toolchain installation) remains outstanding and is M0's own
+first task, not a specification defect.

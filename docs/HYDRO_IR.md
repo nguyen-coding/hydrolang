@@ -140,7 +140,16 @@ instruction's `result_type`; every later definition must agree.
 ### 4.2 Opcode table (normative)
 
 `dst`/`src1`/`src2` are vreg ids unless stated. "type(v)" is the vreg's
-static type (§3). Result type field must equal the stated type. All loads/
+static type (§3). Result type field must equal the stated type.
+**Operand type classes (verifier-enforced):** "integer" below means
+`{I8,I16,I32,I64,U8,U16,U32,U64,USIZE,ISIZE}` plus `CHAR` for
+`ADD/SUB/MUL/SDIV/UDIV/SMOD/UMOD/NEG` and `ULT/ULE/UGT/UGE` only (`CHAR`
+is an unsigned byte range, `TYPE_SYSTEM.md` §2); `BOOL`, floats, and
+pointers are never arithmetic operands. Signed comparisons
+(`SLT`…`SGE`, `SDIV`/`SMOD`) require signed integer operand types
+(`CHAR` excluded); unsigned comparisons/div/mod require unsigned
+integer types or `CHAR`. `CONST` with `result_type = BOOL` must have
+`imm ∈ {0,1}`. All loads/
 stores are naturally aligned: alignment is `alignof(pointee)` by
 construction — no alignment field exists, and a misaligned typed access is
 impossible in valid IR (pointer arithmetic that could misalign is UB at

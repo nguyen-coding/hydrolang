@@ -3,12 +3,12 @@
 - **Purpose:** every consequential decision, its justification, and its
   verification path. Amendments append entries; never rewrite history.
 - **Status:** living document; entries HYD-DEC-001…014 frozen Session 01.1;
-  HYD-DEC-015…020 added Session 01.2 (amendments, not rewrites: the entries
+  HYD-DEC-015…020 added Session 01.2, HYD-DEC-021 in 01.3 (amendments, not rewrites: the entries
   they supersede remain as history and say so). Status labels: DECIDED =
   frozen decision (= FROZEN in Session 01.2 brief terminology), SPECIFIED =
   documented sufficiently to implement, VERIFIED = confirmed by executed
   tests/evidence, IMPLEMENTED = code exists, DEFERRED = post-v0.1.0,
-  UNRESOLVED = open. Nothing below 001…020 is VERIFIED or IMPLEMENTED.
+  UNRESOLVED = open. Nothing in HYD-DEC-001…021 is VERIFIED or IMPLEMENTED.
 
 ## 1. Decisions
 
@@ -167,6 +167,14 @@
 - **Alternatives considered:** runtime-ordered global initialization (rejected: needs init-order rules + runtime init code paths for zero benefit in v0.1.0); mutable parameters (rejected: contradicts TYPE_SYSTEM "var only" surface and §2.3 ABI read-only struct params).
 - **Consequences:** `LANGUAGE_SPEC.md` §1/§3, `GRAMMAR.md` §6, `TYPE_SYSTEM.md` §2/§4 updated. Affected documents as listed; M3/M9 (driver duplicate-stem check).
 - **Verification:** M3 semantic fixtures; M4 static-data goldens; M9 driver error fixture.
+### HYD-DEC-021: SourceFile.line_count stored explicitly (amends HYD-DEC-015) — Status: DECIDED (SPECIFIED)
+- **Previous decision:** HYD-DEC-015 left `SourceFile` offset 4 as reserved=0 and said the line count (referenced by the `line_starts` invariant) is derived, not stored.
+- **New decision:** offset 4 is `line_count: u32`. Derivation by sentinel scan is ambiguous when the file ends with a newline (final empty line start == len == sentinel).
+- **Reason:** Session 01.3 audit finding F-01.3-04 — the invariant was unimplementable as stated for files ending in a newline.
+- **Alternatives considered:** forbid trailing empty line semantics (changes line numbering); scan with `< len` plus a separate EOF rule (fragile, duplicates state).
+- **Consequences:** no size/offset change (56 B unchanged); M1 source-manager task fills the field. Affected: `DATA_LAYOUT.md` §4.
+- **Verification:** M1 source-manager fixtures incl. trailing-newline and empty files.
+
 ## 2. Requirements traceability
 
 | Req ID | Requirement | Specification | Milestone | Verification test |

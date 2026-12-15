@@ -26,7 +26,7 @@ numbered names from the Session 01.1 recommendation map onto these):
 |---|---|
 | 00 overview / 01 PRD | `README.md` / `docs/PRD.md` |
 | 02 language / 03 grammar / 04 types / 05 memory | `docs/LANGUAGE_SPEC.md`, `GRAMMAR.md`, `TYPE_SYSTEM.md`, `MEMORY_MODEL.md` |
-| 06/07 ABI x86-64 + AArch64 | `docs/ABI.md` (§2 both, §5 matrix, §7 verification) |
+| 06/07 ABI x86-64 + AArch64 | `docs/ABI.md` (§2 both, §5 matrix, §8 verification) |
 | 08 architecture / 09 IR | `docs/ARCHITECTURE.md` / `docs/HYDRO_IR.md` |
 | 10 runtime+stdlib | `docs/RUNTIME_AND_STDLIB.md` |
 | data layouts | `docs/DATA_LAYOUT.md` |

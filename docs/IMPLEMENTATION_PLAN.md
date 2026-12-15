@@ -5,7 +5,7 @@
   whose prerequisites fail. "Done" requires executed tests with recorded
   environment + results (`TESTING_STRATEGY.md`).
 - **Status:** SPECIFIED. No milestone is started; M0 is blocked on toolchain
-  installation approval (`ABI.md` §7).
+  installation approval (`ABI.md` §7 assumptions, §8 probes).
 - **Dependency rule (Session 01.2):** M1 requires the frozen grammar + token
   layout (`GRAMMAR.md`, `DATA_LAYOUT.md` §5); M2 requires M1; M3 requires
   the AST + type contracts (`DATA_LAYOUT.md` §6, `TYPE_SYSTEM.md`); M4

@@ -123,7 +123,7 @@ arena_reset() -> void                        // arena allocator only
 | `align` not a power of two, or `align = 0` | **UB** (caller precondition) |
 | `align` a power of two > 4096 | `null` (unsupported alignment, defined failure) |
 | `size = 0` (valid align) | `null` (defined; callers must not require a unique zero-size pointer) |
-| `size + align` overflow, or rounded request > arena maximum chunk policy | `null` (runtime-checked; never wraps) |
+| `size + align` overflow (incl. the round-up in §4.3 growth) | `null` (runtime-checked; never wraps) |
 | `mmap` failure during growth | `null`; arena state unchanged (previous allocations remain valid) |
 | otherwise | aligned, uninitialized block; bump advances past the block (alignment padding before it is permanently wasted until reset) |
 

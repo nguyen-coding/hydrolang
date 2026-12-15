@@ -3,7 +3,7 @@
 - **Purpose:** product identity, approved scope, and non-negotiable decisions.
 - **Scope:** what Hydrolang is/is not for v0.1.0; detail lives in the spec docs.
 - **Status:** DECIDED/SPECIFIED per `DECISION_LOG.md` (Session 01.1 freeze).
-- **Verification:** traceability REQ-01…12 (`DECISION_LOG.md` §2).
+- **Verification:** traceability REQ-01…18 (`DECISION_LOG.md` §2).
 
 Status taxonomy used in all specifications (Sessions 01.1–01.2; the
 Session 01.2 brief's FROZEN = DECIDED here — a frozen decision record):

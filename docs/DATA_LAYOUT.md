@@ -6,7 +6,8 @@
 - **Scope:** compiler-internal structures only. Layout of *generated-program*
   types (primitives, structs, arrays) is `TYPE_SYSTEM.md` §2–§3 and is
   unchanged by this document.
-- **Status:** SPECIFIED (HYD-DEC-015). Nothing is IMPLEMENTED or VERIFIED;
+- **Status:** SPECIFIED (HYD-DEC-015; `SourceFile.line_count` per HYD-DEC-021,
+  Session 01.3). Nothing is IMPLEMENTED or VERIFIED;
   golden layout tests are defined in §9 and run from M1 onward.
 - **Verification:** offset/size assertions in M1–M4 test suites
   (`TESTING_STRATEGY.md`); each structure below names its test.
@@ -95,7 +96,7 @@ named as signed registers (`dst`, `src1`, `src2`, vreg ids), which use
 | Offset | Field | Type | Size | Align | Purpose / validity |
 |---:|---|---|---:|---:|---|
 | 0 | `id` | u32 | 4 | 4 | File id used by `SourceLoc.file_id`. Unique per compilation. |
-| 4 | `reserved` | u32 | 4 | 4 | Must be 0. |
+| 4 | `line_count` | u32 | 4 | 4 | Number of lines. `line_starts` has `line_count + 1` valid elements (last is the `len` sentinel). Stored explicitly (HYD-DEC-021) because a trailing empty line's start equals `len` and is indistinguishable from the sentinel by scanning. |
 | 8 | `buf` | `*u8` | 8 | 8 | Owned copy of the file bytes (driver arena). Never modified after load. |
 | 16 | `len` | u64 | 8 | 8 | Byte length of `buf` (0 for an empty file; `buf` may then be null). |
 | 24 | `line_starts` | `*u32` array | 8 | 8 | Owned array; element *k* is the byte offset of line *k+1* start. Length = `line_count + 1` with a sentinel element equal to `len`. |
@@ -105,11 +106,13 @@ named as signed registers (`dst`, `src1`, `src2`, vreg ids), which use
 
 - **Size:** offsets 0,8,16,24,32,40,48; last field ends at 56; alignment 8;
   56 is a multiple of 8. **Total: 56 bytes.**
-- **Invariants:** `line_starts[0] = 0` when `len > 0`; strictly increasing
-  (except sentinel); `line_starts[line_count] = len`. Empty file:
-  `line_count = 0`, array has the single sentinel `0`. The count itself is
-  `line_cap`-bounded storage length minus the sentinel; components that
-  need the count derive it from the scan position, not a stored field.
+- **Invariants:** `line_starts[0] = 0` when `len > 0`; elements
+  `0..line_count` are strictly increasing, except that a final empty line
+  (file ending in a newline) has start == `len`, equal to the sentinel —
+  `line_count` (offset 4) is authoritative, never derive it by scanning
+  for the sentinel. `line_starts[line_count] = len` (sentinel). Empty file:
+  `line_count = 0`, `line_starts[0] = 0 = len` (sentinel only). A file not
+  ending in a newline has its last line's start < `len`.
 - **Ownership/lifetime:** driver arena; alive for the whole compilation.
   Token text and AST/IR nodes reference these bytes (see §5–§6).
 

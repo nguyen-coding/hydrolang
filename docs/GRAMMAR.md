@@ -74,7 +74,7 @@ Conventions: EBNF uses `{ x }` = zero-or-more, `[ x ]` = optional,
   comment advance line/col but emit **no** `TK_NEWLINE` (a comment is
   whitespace). An unterminated block comment is a lexical error reported at
   the comment's start location.
-- `//` inside a string literal is text, not a comment (and vice versa);
+- `//` inside a string literal is text, not a comment (and vice versa).
 
 ### 1.4 Identifiers, keywords, reserved type names
 
@@ -102,8 +102,12 @@ Conventions: EBNF uses `{ x }` = zero-or-more, `[ x ]` = optional,
   Binary: `0b[01](_?[01])*` (prefix lowercase `0b` only).
 - Underscore rule (all literal kinds): a single `_` may appear only between
   two digits. `_1`, `1_`, `1__2`, `0x_1` are lexical errors.
-- No suffixes (`1i32` lexes as INT `1` then IDENT `i32` → syntax error).
-  A digit sequence immediately followed by a letter is a lexical error.
+- No suffixes. A numeric literal immediately followed by a letter or
+  underscore-starting identifier character (no separator) is a **lexical
+  error** (`1i32`, `0xFFg` are lexical errors, not two tokens). This is
+  also the `0b102` digit rule (§8 N19): any character that would extend
+  or invalidate the literal but is not part of a valid literal makes the
+  whole token a lexical error at the literal's start.
 - The lexer's job is token text only; range checking is semantic
   (`TYPE_SYSTEM.md` §2 ladder). A decimal/hex/binary literal whose value
   exceeds u64 range is a semantic error (out of range), reported by the
@@ -117,6 +121,8 @@ Conventions: EBNF uses `{ x }` = zero-or-more, `[ x ]` = optional,
   `D+`. A float must contain `.` or an exponent. Valid: `1.5`, `1.5e-3`,
   `2.0`, `1e5`, `1_000.5`. Invalid: `1.` (no digit after `.`), `.5` (leading
   `.` is `TK_DOT`), `1e` (no exponent digits), `1.5e2.5`.
+- A malformed float (`1e`, `1.5e`, `1e+`) is a lexical error (the lexer
+  commits to float scanning on seeing `.` after digits or `e`/`E`).
 - Hex floats are not supported: `0x1.5` lexes as INT(`0x1`) DOT INT(`5`)
   and is rejected by the parser in expression position.
 - Range/precision handling is semantic (`TYPE_SYSTEM.md` §2).
@@ -257,7 +263,9 @@ legal between statements and before `}`).
 | Newline after `else` | suppressed (§1.2 rule 1 lists `else`), but `else` must be followed by a block or `if`. |
 | Newline between `}` and `else` | allowed: after an if-then block the parser skips terminators before testing for `else` (§7). `else` appearing after intervening statements is an error (`else` token unexpected). |
 | Newline before `}` closing a block/struct/member list | allowed (empty terminators). Struct-decl fields: each field requires a terminator **except** a field immediately before `}` (§3.2 last row of block rule analog: `struct P { x: i32 }` valid, terminator optional). |
-| EOF | terminates a final statement and the module; no terminator needed. |
+| Newline between `if`/`while` condition and `{` | **syntax error**: the newline is not suppressed (§1.2: prev token is the condition's last token, next is `{`), and `parse_if`/`parse_while` do not skip terminators before the block. Write the `{` on the condition's line. |
+| Newline in a declaration header before `{` (after `fn f(…)`, after `struct S`, after `-> T`) | **syntax error** for the same reason (no suppression, no skip). Newlines inside the header's `( )` are fine (§1.2 rule 3); after `->`/`,`/`:` they are suppressed (rule 1). |
+| EOF | terminates a final statement (including `import_decl`/`const_decl`) and the module; no terminator needed. |
 
 ### 3.3 `return` followed by newline
 
@@ -309,7 +317,7 @@ operand types after literal typing; conditions must be `bool`).
 | 2 | `&&` | left | `bool × bool → bool` | **yes** — right evaluated only if left is true |
 | 3 | `==` `!=` | left | identical types (int/uint/float/`bool`/`char`/pointer) `→ bool` | no |
 | 4 | `<` `<=` `>` `>=` | left | identical numeric types, or pointers (§TYPE_SYSTEM) `→ bool` | no |
-| 5 | `+` `-` | left | identical numeric, or pointer±isize `→` left/larger (per §TYPE_SYSTEM) | no |
+| 5 | `+` `-` | left | identical numeric `→` operand type; or pointer±`isize` `→` the pointer type (§TYPE_SYSTEM §3.1) | no |
 | 6 | `*` `/` `%` | left | identical numeric (`%` integers only) `→` operand type | no |
 | 7 | unary `-` `!` `*` (deref) `&` (address-of), `cast<T>(…)` | right | §TYPE_SYSTEM §4–§5; `&`/`*` per `MEMORY_MODEL.md` §2 | no |
 | 8 | postfix `.` `[` `(` | left (applied repeatedly) | field/index/call per §3/§TYPE_SYSTEM | no |
@@ -342,7 +350,9 @@ semantic errors in v0.1.0 (function types deferred).
 ## 6. Declarations and statements (semantic boundaries)
 
 - **Module constant** (`const_decl`): `pub` allowed. The initializer must be
-  a *constant expression*: literals, `null`, parenthesized forms,
+  a *constant expression*: numeric/char/bool literals, `null`,
+  parenthesized forms (**string literals are excluded** — they are only
+  usable as `println` arguments, `TYPE_SYSTEM.md` §2),
   `cast<T>(const)`, binary/unary
   operators over constant operands (with short-circuit semantics preserved
   conceptually at compile time), struct literals of constant fields, and
