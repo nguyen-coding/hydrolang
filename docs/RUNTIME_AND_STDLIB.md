@@ -24,14 +24,25 @@ development *tooling* only and never ship inside generated executables.
 ## 2. `std.io.println` — mechanism resolved [DECIDED — HYD-DEC-009]
 
 `io.println("Hello")` after `import std.io` is an **ordinary call to the
-Assembly standard-library function** `std_io__println(ptr: u8*, len: usize)`
-implemented in `std/io_<arch>.s` (Linux `write` syscall, fd 1, then `'\n'`).
-The compiler's only special handling is materializing the string literal
-(data in `.rodata`, length as a compile-time `usize` constant) — that part
-is compiler-generated operation, not an intrinsic. It is **not** a compiler
-intrinsic and **not** a runtime service. Signature freeze: in v0.1.0
-`println` accepts exactly one string-literal argument; printing variables
-or numbers is DEFERRED (M8 scope decision).
+Assembly standard-library function** `std_io__println(ptr: u8*, len: usize) -> void`
+implemented per-target in `std/io_x86_64.s` / `std/io_aarch64.s`. The
+compiler's only special handling is materializing the string literal
+(`STATIC_ADDR` to `.rodata` + compile-time `usize` length constant, `HYDRO_IR.md`
+§4.2) — that part is a compiler-generated operation, not an intrinsic. It is
+**not** a compiler intrinsic and **not** a runtime service.
+
+**Normative contract (HYD-DEC-019):**
+
+| Aspect | Rule |
+|---|---|
+| Source form | `io.println(<string-literal>)` — exactly one argument, and it must be a string **literal** node (semantic check). Any other argument (variable, expression, number) is a compile error in v0.1.0; printing variables/numbers is DEFERRED. |
+| Assembly signature | `std_io__println(ptr: u8*, len: usize) -> void` following the platform ABI (x86-64: `rdi, rsi`; AArch64: `x0, x1`). No return value is used by callers. |
+| Output | writes `ptr[0..len]` then one `'
+'` byte to fd 1, via the Linux `write` syscall (x86-64 nr 1, AArch64 nr 64). Unbuffered: bytes reach the kernel before any following output; no flush concept exists. |
+| Partial writes | **loop mandatory:** repeat `write` on the unwritten remainder until all bytes (string + newline) are written. A short write then compliant retry is the normal pipe case and is tested (M8, >64 KiB string). |
+| Errors | if `write` returns ≤ 0 (error or zero), the function **stops and returns normally**, dropping the remainder. It never traps, never retries infinitely, and reports nothing — `println` is `void` and failures surface only as missing output (documented behavior, tested at M8 by fd-closed harness). |
+| Allocations | none (see `MEMORY_MODEL.md` §4.3 catalog). |
+| Callee-saved | preserves all platform callee-saved registers (§ABI §2); clobbers only caller-saved. |
 
 ## 3. Minimum runtime of a basic executable [DECIDED]
 
@@ -90,3 +101,13 @@ output = "my-app"            # optional; default = project name
   Hydrolang as builtins (no import needed); classified runtime, not std.
 - Everything else (`std.mem` zeroing, formatting, collections): DEFERRED
   post-v0.1.0. The library is modular: importing nothing links nothing.
+- **Allocation-visibility rule:** any future stdlib function that allocates
+  heap memory must state `allocates: yes (≤ N bytes / unbounded)` in its
+  contract here, in the same change that adds it. Silent allocation in a
+  library API is prohibited (`MEMORY_MODEL.md` §1/§4.3).
+- **Link-on-use mechanism (normative):** the driver links `std/io_<arch>.o`
+  iff the checked program contains an import of `std.io` **and** at least
+  one resolved `std_io__println` reference (reachability irrelevant); it
+  links the allocator trio iff any of `alloc`/`free`/`arena_reset` is
+  referenced in the checked AST. `_start` is always linked. Unreferenced
+  objects are never linked, and `nm` absence is the M8 test.

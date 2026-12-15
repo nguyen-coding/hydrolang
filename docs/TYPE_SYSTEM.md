@@ -22,7 +22,7 @@ AAPCS64 on Linux are both LP64).
 
 | Type | Size | Align | Representation |
 |---|---:|---:|---|
-| `void` | — | — | no value; only as function return / pointee marker |
+| `void` | 0 | 0 | no value; only as function return type / pointee marker (`void*`). Size/align 0 means it is never allocated; using it as a field/element/parameter type is a semantic error (§7) |
 | `bool` | 1 | 1 | 0 = false, 1 = true; any other byte is an invalid `bool` value (producing one is a type error; reading one via pointer cast is UB, §MEMORY_MODEL) |
 | `char` | 1 | 1 | **[DECIDED v0.1.0]** one byte, unsigned range 0–255 — a distinct type from `u8` (no implicit `char`↔`u8` conversion; use `cast`). Character literals `'a'`, `'\n'`. Unicode is DEFERRED. |
 | `i8` `i16` `i32` `i64` | 1/2/4/8 | 1/2/4/8 | two's complement signed |
@@ -39,9 +39,13 @@ unary `-`, e.g. `-0x1`). If a context type exists but the literal does not
 fit it, that is a type error — literals never silently widen/narrow.
 Float literals: take context type (`f32`/`f64`) if present and the value
 is representable, else default `f64`. Char literals have type `char`;
-string literals have type `[u8; N]` conceptually but are usable only as
-initializers / `std.io.println` arguments in v0.1.0 (no string variables —
-DEFERRED). Bool literals `true`/`false` have type `bool`.
+string literals have type `[u8; N]` conceptually (N = decoded byte length)
+but are usable only as `std.io.println` arguments in v0.1.0 — the compiler
+materializes them as read-only statics addressed by `ptr`+`len`
+(`HYDRO_IR.md` §4.2 `STATIC_ADDR`; no string variables — DEFERRED). Module
+constants may not be initialized with string literals in v0.1.0 (their
+type `[u8; N]` cannot be cast/stored as a value type here; `println` is
+the only consumer). Bool literals `true`/`false` have type `bool`.
 
 ## 3. Composite types [DECIDED]
 
@@ -94,7 +98,8 @@ only via pointer.
   comparison follows the type. Result `bool`.
 - Boolean `&& || !`: operands and result `bool` only. Conditions in
   `if`/`while` must be `bool` — integers are not implicitly truthy.
-- Assignment: `var` only; assigned value type must equal variable type.
+- Assignment: `var` only (parameters and `let`/const bindings are
+  immutable — `GRAMMAR.md` §6); assigned value type must equal variable type.
 - Function calls: argument types must match parameter types exactly.
 - Return: returned value type must equal declared return type; `void`
   functions return no value and may use bare `return`.

@@ -5,7 +5,8 @@
 - **Status:** DECIDED/SPECIFIED per `DECISION_LOG.md` (Session 01.1 freeze).
 - **Verification:** traceability REQ-01…12 (`DECISION_LOG.md` §2).
 
-Status taxonomy used in all specifications (Session 01.1):
+Status taxonomy used in all specifications (Sessions 01.1–01.2; the
+Session 01.2 brief's FROZEN = DECIDED here — a frozen decision record):
 - **DECIDED** — frozen decision (see `DECISION_LOG.md` HYD-DEC-*).
 - **SPECIFIED** — fully specified on paper, not yet implemented/verified.
 - **PROPOSED** — candidate design; may change before its milestone.

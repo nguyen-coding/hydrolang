@@ -10,6 +10,12 @@
 - A program is a set of `.hyd` modules. A module is a sequence of imports
   and declarations (`docs/GRAMMAR.md`).
 - Exactly one module defines the entry point `fn main() -> i32`.
+- **Module naming [DECIDED — HYD-DEC-020]:** a user module's name is its
+  source file's stem (basename without `.hyd`, e.g. `src/main.hyd` →
+  module `main`). The stem must be a valid identifier and unique in the
+  program (duplicate stems from different directories are a driver error).
+  Library namespaces `std.*` are builtins, not files. Module names feed
+  symbol mangling (`ABI.md` §6) and IR dump headers (`HYDRO_IR.md` §8).
 - `import std.io` makes namespace `io` available (alias = last segment);
   identifiers are then used qualified (`io.println(...)`). Name resolution,
   shadowing, and cyclic-import rules: **[SPECIFIED]** no shadowing of
@@ -31,7 +37,9 @@ compile-time diagnostics. `Result<T>` is DEFERRED (HYD-DEC-012).
 ## 3. Functions
 
 Declared with `fn name(params) -> Type { … }`; omitted return type = `void`.
-Recursion is permitted (native calls). Argument/return types checked
+**Parameters are immutable bindings** (assignment to a parameter is a
+semantic error; `GRAMMAR.md` §6, HYD-DEC-020). Recursion is permitted
+(native calls). Argument/return types checked
 exactly (`TYPE_SYSTEM.md` §4). Calling a `void` function as a value is an
 error. Function pointers/types: DEFERRED (HYD-DEC-011).
 
@@ -45,9 +53,10 @@ address-of `&`, dereference `*`, indexing, field access `.` — rules in
 ## 5. Runtime and standard library [DECIDED — HYD-DEC-009]
 
 Boundaries and mechanisms are specified in `RUNTIME_AND_STDLIB.md`.
-Summary: `io.println(literal)` is an ordinary call to Assembly stdlib
-`std_io__println(ptr, len)`, linked only when `std.io` is imported and
-referenced; `alloc`/`free`/`arena_reset` are runtime services (arena,
+Summary: `io.println(literal)` requires a string-**literal** argument and
+is an ordinary call to Assembly stdlib `std_io__println(ptr, len) -> void`
+(full contract `RUNTIME_AND_STDLIB.md` §2), linked only when `std.io` is
+imported and referenced; `alloc`/`free`/`arena_reset` are runtime services (arena,
 null-on-failure, `free` = no-op under the arena — `MEMORY_MODEL.md` §4).
 Generated programs are statically linked, entry `_start`, no libc;
 `main`'s `i32` result becomes the exit status (truncated to 8 bits).

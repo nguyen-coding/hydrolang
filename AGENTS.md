@@ -5,8 +5,9 @@
 - Hydrolang: new native systems language (`.hyd` sources, `hydro` compiler,
   target `0.1.0-alpha`), x86-64 + AArch64 Linux ELF. **Specification stage
   only** — no compiler/runtime/stdlib code, tests, or build system exist yet.
-  Specs live in `docs/` (`PRD.md` normative; `DECISION_LOG.md` HYD-DEC-001…014
-  is the frozen decision record with requirements traceability;
+  Specs live in `docs/` (`PRD.md` normative; `DECISION_LOG.md` HYD-DEC-001…020
+  is the frozen decision record with requirements traceability; binary
+  layouts in `DATA_LAYOUT.md`, cross-audit in `SPECIFICATION_AUDIT.md`;
   `IMPLEMENTATION_PLAN.md` holds milestones M0–M10). Read those before coding.
 
 ## Non-negotiable decisions (do not silently change)
@@ -31,8 +32,10 @@
 
 ## Environment reality (verified Session 01 — re-check before trusting)
 
-- The Session 01 sandbox (Debian 13, x86-64) had **no assembler, linker,
-  binutils, gcc, python, or make** — only coreutils/bash/node/perl/git.
+- Verified Session 01.2 (2026-12-15) on the Windows x64 host: **no
+  assembler, linker, binutils, gcc, clang, or make on PATH**; no WSL distro
+  installed (`wsl --list` empty). Git/python/node are present (tooling only).
+  The Session 01 sandbox (Debian 13) was likewise toolchain-free.
   M0 (toolchain validation spike) is the gate for all implementation; do not
   claim any build/test result you did not actually execute, and do not
   install packages without explicit approval.

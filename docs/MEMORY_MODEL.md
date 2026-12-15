@@ -29,8 +29,13 @@
 - **Deallocation validity** is allocator-specific (§4): for the v0.1.0
   arena, `free` is a no-op for any arena base pointer; freeing stack/static
   memory or a non-base pointer is UB under every allocator.
-- Pointer comparison: `<` etc. only meaningful within one array object;
+- Pointer comparison: `<`, `<=`, `>`, `>=` only meaningful within one array object;
   cross-object ordering is unspecified. Equality anywhere is defined.
+- **Pointer arithmetic range:** forming a pointer more than one element
+  past the end of its provenance object (by `p + i`, `p - i`, indexing) is
+  UB. Integer overflow in the *index/offset computation itself* (byte
+  offset wraps) makes the formed pointer unspecified — dereferencing it
+  is UB. No wraparound is defined or checked in v0.1.0.
 - **Provenance [DECIDED]:** every pointer carries provenance of the object
   it was derived from (allocation, `&object`, array element). Dereferencing
   a pointer is valid only within its provenance object. A pointer→integer
@@ -108,6 +113,48 @@ arena_reset() -> void                        // arena allocator only
 - Dynamic structures that grow allocate a new arena block and copy —
   the language provides no hidden growth or reallocation in v0.1.0.
 
+### 4.3 Allocator edge semantics [DECIDED — HYD-DEC-019]
+
+`alloc(size, align)` (normative for the v0.1.0 arena; violations of a
+*precondition* are UB, everything else is defined):
+
+| Case | Result |
+|---|---|
+| `align` not a power of two, or `align = 0` | **UB** (caller precondition) |
+| `align` a power of two > 4096 | `null` (unsupported alignment, defined failure) |
+| `size = 0` (valid align) | `null` (defined; callers must not require a unique zero-size pointer) |
+| `size + align` overflow, or rounded request > arena maximum chunk policy | `null` (runtime-checked; never wraps) |
+| `mmap` failure during growth | `null`; arena state unchanged (previous allocations remain valid) |
+| otherwise | aligned, uninitialized block; bump advances past the block (alignment padding before it is permanently wasted until reset) |
+
+- **Growth:** if the current chunk's remaining space (after alignment)
+  is < `size`, the remainder is wasted and a new chunk is `mmap`ed with
+  length `max(64 KiB, round_up(size + align − 1, 4096))`. Chunks are
+  retained in a singly-linked list in `.bss` (`runtime/alloc_<arch>.s`).
+- **`arena_reset()`:** `munmap`s **every** chunk and clears the list and
+  bump cursor; the next `alloc` mmaps a fresh chunk. All prior arena
+  pointers are invalidated at the reset (use = UB). Reset on an empty
+  arena is a defined no-op. (Retaining and rewinding the first chunk was
+  considered and rejected: munmap-all is simpler to verify and keeps one
+  code path.)
+- **`free(p)` runtime behavior:** the v0.1.0 implementation ignores its
+  argument entirely (no-op). Language-level validity (§2): defined for
+  `null` and for any pointer previously returned by `alloc` (any number of
+  times, before reset); UB for stack/static/interior/dangling-after-reset
+  pointers. Because the implementation cannot check provenance, UB here is
+  a language-model statement, exactly like other §2 UB — the machine
+  behavior (nothing happens) is nevertheless fully defined.
+- **No hidden allocations (complete catalog):** in generated code the only
+  operation that can allocate heap memory is an explicit source call to
+  `alloc` (plus the arena's own `mmap` growth inside it). Function calls,
+  struct copy, array indexing, string literals, `println`, and error paths
+  allocate nothing. Compiler-generated operations (`RUNTIME_AND_STDLIB.md`
+  §1) use stack/static storage only. Any future library function that
+  allocates must say so in its contract (`RUNTIME_AND_STDLIB.md` §6 rule).
+- **Alignment guarantee:** a successful `alloc(size, align)` returns a
+  pointer whose address is a multiple of `align` — for both targets,
+  including when the bump cursor must skip padding to reach it.
+
 ## 5. Strings
 
 String literals are static read-only byte arrays with a compile-time-known
@@ -149,6 +196,20 @@ The compiler itself (written in Assembly) uses the same discipline: front-end
 data structures (tokens, AST, IR) are allocated from a compiler arena that is
 released wholesale (process exit or explicit reset), never per-node freed in
 v0.1.0 **[DECIDED]**. See `ARCHITECTURE.md` §5.
+
+## 7.1 Memory tests (M7/M8; `TESTING_STRATEGY.md` §2 category 9)
+
+| # | Test | Expected |
+|---|---|---|
+| T1 | alloc + cast + field write/read-back (struct, array) | values exact, both targets |
+| T2 | alignment: alloc(1, 64), alloc(3, 16), misaligned-bump cases | returned addresses ≡ 0 mod align |
+| T3 | `alloc(0, 8)`, `alloc(huge, 8)` overflow, `alloc(8, 8192)` | `null` each; arena still usable after |
+| T4 | growth: allocations totaling > 64 KiB and one > 64 KiB single request | all valid simultaneously; earlier data intact |
+| T5 | `free(p)` then read `*p`; double `free(p)`; `free(null)` | defined no-op: values intact (arena) |
+| T6 | `arena_reset()` then fresh alloc reuses space; pre-reset pointer documented UB (not executed as pass/fail) | post-reset alloc works; old pointer listed UB |
+| T7 | alloc failure injection (oversized request loop until null) | `null` returned, no trap, prior blocks intact |
+| T8 | cross-target parity: same fixture program, exit code + stdout identical on x86-64 native and AArch64/qemu | parity |
+| T9 | stack/static strays: `&local` escape and literal-write documented UB | documented, not asserted |
 
 ## 8. Deferred decisions [DECIDED deferrals — HYD-DEC-011]
 

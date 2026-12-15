@@ -51,10 +51,12 @@ ir,optimizer,backend/{x86_64,aarch64},driver}`, `runtime/`, `std/`,
 - Function = typed signature + basic blocks. Each block: label, list of
   instructions, exactly one terminator (`br`, `cond_br`, `ret`).
 - Instructions are three-address over **virtual registers** with explicit
-  result types: `const`, `add/sub/mul/div/mod`, `icmp (eq/ne/lt/le/gt/ge,
-  signed/unsigned/float)`, `fadd…`, `load/store` (with alignment),
-  `call`, `alloca` (stack slot), `cast` (typed), `gep`-style pointer offset
-  for arrays/structs with field offsets recorded from `TYPE_SYSTEM.md`.
+  result types (`HYDRO_IR.md` §4.2 is the normative opcode table):
+  `const`, integer/float arithmetic, signed/unsigned/float/pointer
+  comparisons, `load/store` (alignment derived from pointee type),
+  `call` (full schema §4.4 there), `alloca` (stack slot, §4.3 there),
+  `static_addr`, `cast`, byte-offset `gep`. Terminators live in the
+  `BasicBlock` record, never as instructions (`HYDRO_IR.md` §4.1).
 - **Non-SSA for v0.1.0** (no φ-nodes): mutable virtual registers simplify
   the Assembly implementation. SSA is **[DEFERRED]** only if proven needed.
 - IR contains no physical registers, syscall numbers, or target types;
@@ -66,8 +68,9 @@ ir,optimizer,backend/{x86_64,aarch64},driver}`, `runtime/`, `std/`,
 
 ## 4. Source locations and diagnostics
 
-Every token/AST node/IR instruction carries `SourceLoc { file_id: u32,
-line: u32, col: u32, byte_offset: u32 }` (16 bytes, `HYDRO_IR.md` §3) **[DECIDED]**. Diagnostics
+Every token/AST node/IR function carries `SourceLoc { file_id: u32,
+line: u32, col: u32, byte_offset: u32 }` (16 bytes, `DATA_LAYOUT.md` §3)
+**[DECIDED]**. Diagnostic records are `DATA_LAYOUT.md` §7.8. Diagnostics
 are emitted by the driver:
 `file.hyd:LINE:COL: error: message`. First error stops the pipeline stage;
 no partial executable is produced. Semantic errors are never recovered from
@@ -83,7 +86,7 @@ in v0.1.0 (no error recovery **[SPECIFIED]** — keeps the Assembly parser small
   nodes (tokens referenced, not copied, after lexing); the **IR arena**
   owns IR nodes; the **backend** owns its output buffer until `as` consumes
   the temp file. Arenas are bump-allocated from one compiler heap region
-  released wholesale at process exit (`MEMORY_MODEL.md` §6); stages never
+  released wholesale at process exit (`MEMORY_MODEL.md` §7); stages never
   free individual nodes in v0.1.0. This is a deliberate simplicity/resource
   trade-off to be measured (compiler peak RSS, `BENCHMARK_STRATEGY.md`) and revisited
   only with data.
@@ -96,7 +99,11 @@ v0.1.0: naive allocation — virtual registers assigned to a fixed
 caller-saved pool with stack spill slots, per-function frame layout computed
 before code emission. No graph colouring in v0.1.0; the IR's explicit types
 and terminators are designed so a better allocator can replace this without
-IR changes. Both backends implement allocation independently.
+IR changes. Both backends implement allocation independently. Backends must
+accept **any** verifier-valid module (`HYDRO_IR.md` §5), including vregs
+redefined across blocks and unreachable blocks — emission discipline
+(fresh temps, slot locals) is a property of the v0.1.0 emitter, not a
+backend precondition.
 
 ## 7. ADRs
 
@@ -130,11 +137,11 @@ tests per `TESTING_STRATEGY.md`.
 | Component | Responsibility · I/O · Structures | Errors | Tests · Completion |
 |---|---|---|---|
 | Source manager (`frontend/source.s`) | Read file, own buffer+lines table; `path → SourceFile{id, buf, len, line_starts[]}` | IO error (driver level) | M1: reads fixtures incl. CRLF/empty; done when lexer consumes it |
-| Lexer (`frontend/lexer.s`) | `GRAMMAR.md` §1; `Token{kind:u32, text_ptr, text_len, loc}` (24 B); NEWLINE tokens emitted, parser applies continuation | lexical error w/ loc, first error aborts | M1 token-dump goldens; all literal/comment/escape cases |
+| Lexer (`frontend/lexer.s`) | `GRAMMAR.md` §1; `Token` 32 B (`DATA_LAYOUT.md` §5), `LexerState` 48 B (§7.1) incl. bracket depth + 2-token lookahead; NEWLINE suppression is lexer-applied (`GRAMMAR.md` §1.2) | lexical error w/ loc, first error aborts | M1 token-dump goldens; all literal/comment/escape/newline cases |
 | Parser (`frontend/parser.s`) | Recursive descent, 1-token lookahead; AST nodes below | syntax error w/ loc, no recovery (HYD-DEC-004) | M2 AST-dump goldens + invalid fixtures |
-| AST (`frontend/ast.s`) | Arena nodes: `Node{kind:u32, loc, child0..2 ptrs, name_ptr, type_hint, imm:i64}` (48 B convention) | — (owned by parser arena) | M2 dumps stable |
-| Semantic + type checker (`semantic/`) | Scopes (`Scope{parent, symbols[]}`), `Symbol{name, kind(fn/let/var/struct/param), type_id, module, pub}`; imports/exports, struct layout computation, exact-type rules | semantic/type error w/ loc | M3 pos/neg fixtures; layout table frozen |
-| Hydro IR (`ir/`) | `HYDRO_IR.md` structures + verifier | IR validation failure = internal error | M4 IR-dump goldens + verifier negatives |
+| AST (`frontend/ast.s`) | Arena nodes: linked-tree `Node` 64 B (`DATA_LAYOUT.md` §6: `first_child`/`next_sibling` lists, `str_id` interning, `imm` payload); module root is `ND_MODULE` (§7.2 there) | — (owned by parser arena) | M2 dumps stable |
+| Semantic + type checker (`semantic/`) | `Scope` 32 B / `Symbol` 56 B (`DATA_LAYOUT.md` §7.3–7.4); `TypeDesc` 48 B interned types + `StructDesc`/`StructField` (§7.5–7.6); imports/exports, struct layout computation, exact-type rules | semantic/type error w/ loc | M3 pos/neg fixtures; layout table frozen |
+| Hydro IR (`ir/`) | `HYDRO_IR.md` structures (§3 there: Instr 32 B, BasicBlock 64 B, IRFunction/IRModule 64 B) + §5 verifier with definite-assignment analysis (§5.1 there) | IR validation failure = internal error | M4 IR-dump goldens + verifier fixtures V1–V18 |
 | Optimizer (`optimizer/`) | Identity in v0.1.0; pass interface = `fn(ir_module*) -> status`, individually toggleable | pass must preserve verifier rules | M9: pass-through proven by unchanged goldens |
 | Backend interface (`backend/common` spec only) | `lower(ir, target) -> asm_text`; shared *specification* (this doc + `HYDRO_IR.md`), **zero shared code** between arch backends | backend error w/ IR loc | M5/M6 parity fixtures |
 | x86-64 backend (`backend/x86_64/`) | SysV lowering, naive regalloc (caller-saved pool + spill slots), frame layout, `.intel_syntax noprefix` emission | — | M5 exit-code fixtures; `add(40,2)=42` |
