@@ -37,6 +37,8 @@ if [ -z "$WORK" ] || [ ! -d "$WORK" ]; then
   exit 1
 fi
 trap 'rm -rf "$WORK"' EXIT
+trap 'rm -rf "$WORK"; exit 130' INT
+trap 'rm -rf "$WORK"; exit 143' TERM
 
 # Copy fixtures into the temp dir so generated .o/executables never pollute
 # the source tree and stale artifacts can never be mistaken for fresh ones.
@@ -125,35 +127,57 @@ else
   $AS -o arm64-base.o arm64-base.s
   as_rc=$?
   if [ -f arm64-base.o ]; then obj_exists=yes; else obj_exists=no; fi
-  pass_if "ARM64-01" "arm64-base.s" "$AS -o arm64-base.o arm64-base.s" "$as_rc" "0" "exit=$as_rc object=$obj_exists"
+  # Fold object existence into the PASS judgment.
+  obj_check_rc=0
+  [ "$as_rc" -eq 0 ] && [ "$obj_exists" = "yes" ] || obj_check_rc=1
+  pass_if "ARM64-01" "arm64-base.s" "$AS -o arm64-base.o arm64-base.s" "$obj_check_rc" "0" "exit=$as_rc object=$obj_exists"
 fi
 
 # --- ARM64-02: Object format (ELF64 / AArch64 / REL) -----------------------
 log "== ARM64-02 Object format =="
 obj_hdr=$($READELF -h arm64-base.o 2>/dev/null) || obj_hdr=""
 elf_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Class:' | head -1)
+data_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Data:' | head -1)
 mach_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Machine:' | head -1)
 type_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Type:' | head -1)
 rc=0
-[ -n "$elf_line" ] && [ -n "$mach_line" ] && [ -n "$type_line" ] || rc=1
-pass_if "ARM64-02" "arm64-base.o" "readelf -h arm64-base.o" "$rc" "0" "Class:${elf_line:-<missing>} Machine:${mach_line:-<missing>} Type:${type_line:-<missing>}"
+# Verify exact values, not mere presence.
+case "$elf_line" in *ELF64*) ;; *) rc=1;; esac
+case "$data_line" in *little*endian*) ;; *) rc=1;; esac
+case "$mach_line" in *AArch64*) ;; *) rc=1;; esac
+case "$type_line" in *REL*) ;; *) rc=1;; esac
+[ -n "$elf_line" ] && [ -n "$data_line" ] && [ -n "$mach_line" ] && [ -n "$type_line" ] || rc=1
+pass_if "ARM64-02" "arm64-base.o" "readelf -h arm64-base.o" "$rc" "0" "Class:${elf_line:-<missing>} Data:${data_line:-<missing>} Machine:${mach_line:-<missing>} Type:${type_line:-<missing>}"
 
 # --- ARM64-03: Cross-linker (static non-PIE, no libc) ----------------------
 log "== ARM64-03 Cross-linker (static non-PIE, no libc) =="
 $LD -o arm64-base arm64-base.o
 ld_rc=$?
-pass_if "ARM64-03" "arm64-base.o" "$LD -o arm64-base arm64-base.o" "$ld_rc" "0" "exit=$ld_rc executable=$([ -f arm64-base ] && echo yes || echo no)"
+# Fold executable existence into the PASS judgment.
+exe_check_rc=0
+[ "$ld_rc" -eq 0 ] && [ -f arm64-base ] || exe_check_rc=1
+pass_if "ARM64-03" "arm64-base.o" "$LD -o arm64-base arm64-base.o" "$exe_check_rc" "0" "exit=$ld_rc executable=$([ -f arm64-base ] && echo yes || echo no)"
 
 # --- ARM64-04: Executable inspection (header/entry/prog/sections/symbols) ---
 log "== ARM64-04 Executable inspection =="
 exe_hdr=$($READELF -h arm64-base 2>/dev/null) || exe_hdr=""
 entry_line=$(printf '%s\n' "$exe_hdr" | grep -E '^  Entry point address:' | head -1)
+entry_val=$(printf '%s\n' "$entry_line" | sed -n 's/.*Entry point address:[[:space:]]*//p' | head -1)
 prog_present="no"; [ -n "$exe_hdr" ] && $READELF -l arm64-base >/dev/null 2>&1 && prog_present="yes"
 sec_present="no"; [ -n "$exe_hdr" ] && $READELF -S arm64-base >/dev/null 2>&1 && sec_present="yes"
 sym_present="no"; $NM arm64-base >/dev/null 2>&1 && sym_present="yes"
+# Verify _start symbol specifically (not just any symbols).
+start_present="no"; $NM arm64-base 2>/dev/null | grep -Eq ' T _start' && start_present="yes"
 rc=0
-[ -n "$entry_line" ] || rc=1
-pass_if "ARM64-04" "arm64-base" "readelf -h/-l/-S/nm arm64-base" "$rc" "0" "Entry:${entry_line:-<missing>} prog=$prog_present sections=$sec_present symbols=$sym_present"
+# Entry point must be present and non-zero.
+[ -n "$entry_val" ] || rc=1
+[ "$entry_val" != "0x0" ] || rc=1
+# All mandatory properties must be present.
+[ "$prog_present" = "yes" ] || rc=1
+[ "$sec_present" = "yes" ] || rc=1
+[ "$sym_present" = "yes" ] || rc=1
+[ "$start_present" = "yes" ] || rc=1
+pass_if "ARM64-04" "arm64-base" "readelf -h/-l/-S/nm arm64-base" "$rc" "0" "Entry:${entry_val:-<missing>} prog=$prog_present sections=$sec_present symbols=$sym_present _start=$start_present"
 
 # --- ARM64-05: Execution via QEMU (exit 42) ---------------------------------
 log "== ARM64-05 Execution under qemu-aarch64 (exit 42) =="
@@ -193,17 +217,22 @@ run_abi trunc        arm64-trunc.s     44
 # because AAPCS64 passes args 1-8 in x0-x7 and the 9th on the stack).
 log "== ARM64-07 Stack argument location (disassembly) =="
 $AS -o arm64-stack.o arm64-stack.s
-$OBJDUMP -d arm64-stack.o > arm64-stack.dis 2>/dev/null
-od_rc=$?
-stack_ref="no"
-if [ "$od_rc" -eq 0 ] && grep -Eq 'ldr.*\[sp\]' arm64-stack.dis; then
-  stack_ref="yes"
+as_rc=$?
+if [ "$as_rc" -ne 0 ]; then
+  report "ARM64-07" "arm64-stack.s" "aarch64-linux-gnu-as -o arm64-stack.o arm64-stack.s" "$as_rc" "0" "assembler failed (rc=$as_rc)" "FAIL"
+else
+  $OBJDUMP -d arm64-stack.o > arm64-stack.dis 2>/dev/null
+  od_rc=$?
+  stack_ref="no"
+  if [ "$od_rc" -eq 0 ] && grep -Eq 'ldr.*\[sp\]' arm64-stack.dis; then
+    stack_ref="yes"
+  fi
+  # Pass/fail depends on the stack reference being FOUND (stack_ref=yes),
+  # not merely on objdump running.
+  stack_check_rc=0
+  [ "$od_rc" -eq 0 ] && [ "$stack_ref" = "yes" ] || stack_check_rc=1
+  pass_if "ARM64-07" "arm64-stack.s" "objdump -d arm64-stack.o | grep ldr.*\[sp\]" "$stack_check_rc" "0" "objdump_rc=$od_rc stack_ref=$stack_ref"
 fi
-# Pass/fail depends on the stack reference being FOUND (stack_ref=yes),
-# not merely on objdump running.
-stack_check_rc=0
-[ "$od_rc" -eq 0 ] && [ "$stack_ref" = "yes" ] || stack_check_rc=1
-pass_if "ARM64-07" "arm64-stack.s" "objdump -d arm64-stack.o | grep ldr.*\[sp\]" "$stack_check_rc" "0" "objdump_rc=$od_rc stack_ref=$stack_ref"
 
 TOTAL=$((FAIL_COUNT + BLOCKED_COUNT))
 log "== AArch64 harness complete: $PASS_COUNT passed, $FAIL_COUNT failure(s), $BLOCKED_COUNT blocked =="

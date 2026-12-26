@@ -12,8 +12,9 @@ extension; the compiler executable is `hydro`; projects are configured by
 code exists yet (Session 01.2 repaired and cross-audited the specifications:
 `docs/DATA_LAYOUT.md`, `docs/SPECIFICATION_AUDIT.md`). The first
 implementation gate is toolchain validation (milestone M0 in
-`docs/IMPLEMENTATION_PLAN.md`), currently blocked on an assembler/linker
-being installed in the development environment.
+`docs/IMPLEMENTATION_PLAN.md`), COMPLETE in the cloud Linux validation
+environment (Session 02.3); not transferable to the developer's Windows 10
+machine (no toolchain installed there).
 
 Production components (compiler, runtime, standard library) are written in
 Assembly only, one backend per architecture, sharing a single

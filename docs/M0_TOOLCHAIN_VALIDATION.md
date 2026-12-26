@@ -143,7 +143,7 @@ All fixtures are Assembly-only (no Hydrolang source, no compiler code). Located 
 | `arm64-align.s` | `sp % 16 == 0` at function entry |
 | `arm64-trunc.s` | `main` returns 300 → exit 44 |
 | `arm64-reloc-global.s` | Global function-call relocation (`R_AARCH64_CALL26`) — exit from called function result |
-| `arm64-reloc-data.s` | Global data-reference relocation (`R_AARCH64_ADR_PREL` + `R_AARCH64_ADD_ABS_LO12_NC`) — exit = value loaded from symbol |
+| `arm64-reloc-data.s` | Global data-reference relocation (`R_AARCH64_ADR_PREL_PG_HI21` + `R_AARCH64_ADD_ABS_LO12_NC`) — exit = value loaded from symbol |
 | `arm64-reloc-undef.s` | Undefined symbol → linker must fail |
 
 ---
@@ -208,7 +208,7 @@ Observed: ARM64-01…ARM64-07 all PASS (11 tests, 0 failures, 0 blocked). Disass
 | `x64-reloc-global.o` | `.rela.text` | `R_X86_64_PLT32  get_value - 4` |
 | `x64-reloc-data.o` | `.rela.text` | `R_X86_64_32S  .rodata + 0` |
 | `arm64-reloc-global.o` | `.rela.text` | `R_AARCH64_CALL26  get_value + 0` |
-| `arm64-reloc-data.o` | `.rela.text` | `R_AARCH64_ADR_PREL  .rodata + 0`; `R_AARCH64_ADD_ABS_LO12_NC  .rodata + 0` |
+| `arm64-reloc-data.o` | `.rela.text` | `R_AARCH64_ADR_PREL_PG_HI21  .rodata + 0`; `R_AARCH64_ADD_ABS_LO12_NC  .rodata + 0` |
 
 Undefined-symbol: `ld` exits non-zero for both `x64-reloc-undef` and `arm64-reloc-undef`; the diagnostic names `missing_sym`; the assembler succeeds first and the object contains `U missing_sym`. Observed: all RELOC tests PASS (10 tests, 0 failures, 0 blocked).
 
@@ -350,7 +350,7 @@ All tests executed, exit code 0, result PASS — unless noted BLOCKED (none obse
 | CI | — | — | ⚠️ workflow added, not yet run via GitHub Actions | `.github/workflows/m0.yml`, local validation passes |
 | Documentation | PASS | PASS | ✅ | §H below |
 | Sub-agent review (A–D) | completed | completed | ✅ | independent reports |
-| Adversarial review (E) | in progress | in progress | — | dispatched, verdict pending |
+| Adversarial review (E) | Completed | Completed | ✅ | all 10 attack scenarios correctly detected (FAIL/BLOCKED); F-02-06 false-PASS path found and fixed; no remaining false-PASS path |
 
 **Final status: M0 COMPLETE** for the cloud Linux validation environment (x86-64 native + AArch64 cross under QEMU), with executed evidence on all mandatory acceptance conditions. CI workflow defined and locally validated; GitHub Actions run pending. Not transferable to the developer's Windows 10 machine without separate toolchain installation and verification.
 
@@ -388,6 +388,6 @@ All sub-agent reviews were read-only on the repository; no repo files were modif
 ## I. Remaining limitations / deferred
 
 - CI via GitHub Actions: workflow added and locally validated, but not yet executed on GitHub (no run URL). Will be confirmed on the first GitHub Actions run.
-- Sub-agent E adversarial verdict: pending (dispatched).
+- Sub-agent E adversarial verdict: Completed — all 10 attack scenarios detected; F-02-06 false-PASS path fixed.
 - Deferred ABI functionality (not claimed by M0): struct-by-value, floating-point arguments/returns, variadic functions, register-classified structs, full C interoperability, dynamic linking / static-PIE, `.note.GNU-stack` emission (backend requirement at M5/M6), runtime/stdlib (`println`), M1 Lexer and beyond.
 - M0 result is valid for the cloud Linux environment only; the developer's Windows 10 machine has no toolchain and M0 was not run there.

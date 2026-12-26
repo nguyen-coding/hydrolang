@@ -34,7 +34,7 @@ targets before any compiler code is written.
 | RELOC-X64-03/04 | Global data-reference relocation (`R_X86_64_32S`) + loaded value | x86-64 |
 | RELOC-X64-05 | Undefined symbol → linker failure, diagnostic names symbol | x86-64 |
 | RELOC-ARM64-01/02 | Global function-call relocation (`R_AARCH64_CALL26`) + execution | AArch64 |
-| RELOC-ARM64-03/04 | Global data-reference relocation (`R_AARCH64_ADR_PREL` + `R_AARCH64_ADD_ABS_LO12_NC`) + loaded value | AArch64 |
+| RELOC-ARM64-03/04 | Global data-reference relocation (`R_AARCH64_ADR_PREL_PG_HI21` + `R_AARCH64_ADD_ABS_LO12_NC`) + loaded value | AArch64 |
 | RELOC-ARM64-05 | Undefined symbol → linker failure, diagnostic names symbol | AArch64 |
 
 ## Running

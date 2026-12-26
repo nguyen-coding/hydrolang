@@ -36,6 +36,8 @@ if [ -z "$WORK" ] || [ ! -d "$WORK" ]; then
   exit 1
 fi
 trap 'rm -rf "$WORK"' EXIT
+trap 'rm -rf "$WORK"; exit 130' INT
+trap 'rm -rf "$WORK"; exit 143' TERM
 
 # Copy fixtures into the temp dir so generated .o/executables never pollute
 # the source tree and stale artifacts can never be mistaken for fresh ones.
@@ -123,35 +125,57 @@ else
   $AS -o x64-base.o x64-base.s
   as_rc=$?
   if [ -f x64-base.o ]; then obj_exists=yes; else obj_exists=no; fi
-  pass_if "X64-01" "x64-base.s" "$AS -o x64-base.o x64-base.s" "$as_rc" "0" "exit=$as_rc object=$obj_exists"
+  # Fold object existence into the PASS judgment: rc=0 alone is not enough.
+  obj_check_rc=0
+  [ "$as_rc" -eq 0 ] && [ "$obj_exists" = "yes" ] || obj_check_rc=1
+  pass_if "X64-01" "x64-base.s" "$AS -o x64-base.o x64-base.s" "$obj_check_rc" "0" "exit=$as_rc object=$obj_exists"
 fi
 
 # --- X64-02: Object format (ELF64 / x86-64 / REL) -------------------------
 log "== X64-02 Object format =="
 obj_hdr=$($READELF -h x64-base.o 2>/dev/null) || obj_hdr=""
 elf_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Class:' | head -1)
+data_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Data:' | head -1)
 mach_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Machine:' | head -1)
 type_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Type:' | head -1)
 rc=0
-[ -n "$elf_line" ] && [ -n "$mach_line" ] && [ -n "$type_line" ] || rc=1
-pass_if "X64-02" "x64-base.o" "readelf -h x64-base.o" "$rc" "0" "Class:${elf_line:-<missing>} Machine:${mach_line:-<missing>} Type:${type_line:-<missing>}"
+# Verify exact values, not mere presence.
+case "$elf_line" in *ELF64*) ;; *) rc=1;; esac
+case "$data_line" in *little*endian*) ;; *) rc=1;; esac
+case "$mach_line" in *X86-64*) ;; *) rc=1;; esac
+case "$type_line" in *REL*) ;; *) rc=1;; esac
+[ -n "$elf_line" ] && [ -n "$data_line" ] && [ -n "$mach_line" ] && [ -n "$type_line" ] || rc=1
+pass_if "X64-02" "x64-base.o" "readelf -h x64-base.o" "$rc" "0" "Class:${elf_line:-<missing>} Data:${data_line:-<missing>} Machine:${mach_line:-<missing>} Type:${type_line:-<missing>}"
 
 # --- X64-03: Linker (static non-PIE, no libc) ------------------------------
 log "== X64-03 Linker (static non-PIE, no libc) =="
 $LD -o x64-base x64-base.o
 ld_rc=$?
-pass_if "X64-03" "x64-base.o" "$LD -o x64-base x64-base.o" "$ld_rc" "0" "exit=$ld_rc executable=$([ -f x64-base ] && echo yes || echo no)"
+# Fold executable existence into the PASS judgment.
+exe_check_rc=0
+[ "$ld_rc" -eq 0 ] && [ -f x64-base ] || exe_check_rc=1
+pass_if "X64-03" "x64-base.o" "$LD -o x64-base x64-base.o" "$exe_check_rc" "0" "exit=$ld_rc executable=$([ -f x64-base ] && echo yes || echo no)"
 
 # --- X64-04: Executable inspection (header/entry/prog/sections/symbols) -----
 log "== X64-04 Executable inspection =="
 exe_hdr=$($READELF -h x64-base 2>/dev/null) || exe_hdr=""
 entry_line=$(printf '%s\n' "$exe_hdr" | grep -E '^  Entry point address:' | head -1)
+entry_val=$(printf '%s\n' "$entry_line" | sed -n 's/.*Entry point address:[[:space:]]*//p' | head -1)
 prog_present="no"; [ -n "$exe_hdr" ] && $READELF -l x64-base >/dev/null 2>&1 && prog_present="yes"
 sec_present="no"; [ -n "$exe_hdr" ] && $READELF -S x64-base >/dev/null 2>&1 && sec_present="yes"
 sym_present="no"; $NM x64-base >/dev/null 2>&1 && sym_present="yes"
+# Verify _start symbol specifically (not just any symbols).
+start_present="no"; $NM x64-base 2>/dev/null | grep -Eq ' T _start' && start_present="yes"
 rc=0
-[ -n "$entry_line" ] || rc=1
-pass_if "X64-04" "x64-base" "readelf -h/-l/-S/nm x64-base" "$rc" "0" "Entry:${entry_line:-<missing>} prog=$prog_present sections=$sec_present symbols=$sym_present"
+# Entry point must be present and non-zero.
+[ -n "$entry_val" ] || rc=1
+[ "$entry_val" != "0x0" ] || rc=1
+# All mandatory properties must be present.
+[ "$prog_present" = "yes" ] || rc=1
+[ "$sec_present" = "yes" ] || rc=1
+[ "$sym_present" = "yes" ] || rc=1
+[ "$start_present" = "yes" ] || rc=1
+pass_if "X64-04" "x64-base" "readelf -h/-l/-S/nm x64-base" "$rc" "0" "Entry:${entry_val:-<missing>} prog=$prog_present sections=$sec_present symbols=$sym_present _start=$start_present"
 
 # --- X64-05: Native execution (exit 42) -------------------------------------
 log "== X64-05 Native execution (exit 42) =="
@@ -194,19 +218,22 @@ run_abi trunc        x64-trunc.s     44
 # 7th argument is delivered on the stack at [rsp+8] at callee entry.
 log "== X64-07 Stack argument location (disassembly) =="
 $AS -o x64-stack.o x64-stack.s
-$OBJDUMP -d -M intel x64-stack.o > x64-stack.dis 2>/dev/null
-od_rc=$?
-stack_ref="no"
-if [ "$od_rc" -eq 0 ] && grep -Eq '\[rsp\+0x8\]' x64-stack.dis; then
-  stack_ref="yes"
+as_rc=$?
+if [ "$as_rc" -ne 0 ]; then
+  report "X64-07" "x64-stack.s" "as -o x64-stack.o x64-stack.s" "$as_rc" "0" "assembler failed (rc=$as_rc)" "FAIL"
+else
+  $OBJDUMP -d -M intel x64-stack.o > x64-stack.dis 2>/dev/null
+  od_rc=$?
+  stack_ref="no"
+  if [ "$od_rc" -eq 0 ] && grep -Eq '\[rsp\+0x8\]' x64-stack.dis; then
+    stack_ref="yes"
+  fi
+  # Pass/fail depends on the stack reference being FOUND (stack_ref=yes),
+  # not merely on objdump running. od_rc=0 alone is insufficient.
+  stack_check_rc=0
+  [ "$od_rc" -eq 0 ] && [ "$stack_ref" = "yes" ] || stack_check_rc=1
+  pass_if "X64-07" "x64-stack.s" "objdump -d -M intel x64-stack.o | grep \[rsp+0x8\]" "$stack_check_rc" "0" "objdump_rc=$od_rc stack_ref=$stack_ref"
 fi
-# Pass/fail depends on the stack reference being FOUND (stack_ref=yes),
-# not merely on objdump running. od_rc=0 alone is insufficient: objdump may
-# succeed yet emit no [rsp+0x8] operand, which would vacuously "pass" this
-# probe while verifying nothing about the 7th stack argument.
-stack_check_rc=0
-[ "$od_rc" -eq 0 ] && [ "$stack_ref" = "yes" ] || stack_check_rc=1
-pass_if "X64-07" "x64-stack.s" "objdump -d -M intel x64-stack.o | grep \[rsp+0x8\]" "$stack_check_rc" "0" "objdump_rc=$od_rc stack_ref=$stack_ref"
 
 TOTAL=$((FAIL_COUNT + BLOCKED_COUNT))
 log "== x86-64 harness complete: $PASS_COUNT passed, $FAIL_COUNT failure(s), $BLOCKED_COUNT blocked =="
