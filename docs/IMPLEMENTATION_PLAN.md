@@ -23,14 +23,14 @@ Failure cases · Risks · Deliverables · Next.
 ## M0 — Toolchain Validation (GATE)
 - **Objective:** prove GNU `as`/`ld` on both targets build and run a minimal `_start`.
 - **Prerequisites:** approval to install `binutils`, `binutils-aarch64-linux-gnu`, `qemu-user` (absent in Sessions 01/01.1/01.2 environments).
-- **Tasks:** 1) x86-64 `_start` (exit 42) assembled `.intel_syntax noprefix`, linked static non-PIE, run; probe loader stack alignment (`ABI.md` §3). 2) AArch64 equivalent (`svc`, x8=93), run under `qemu-aarch64`. 3) Calling-convention probe: `add40_2` across a call boundary; callee-saved sentinels; 7th/9th-arg stack slots (`ABI.md` §8 items 2,3,5). 4) Exit-truncation probe (300 → 44). 5) Record exact `as`/`ld` command lines + versions in `tests/toolchain/README.md`; amend `ABI.md` §7 assumptions that fail, via DECISION_LOG entry.
-- **Files:** `platform/x86_64/linux/_start.s`, `platform/aarch64/linux/_start.s`, `tests/toolchain/run.sh`, `tests/toolchain/README.md` (record).
+- **Tasks:** 1) x86-64 `_start` (exit 42) assembled `.intel_syntax noprefix`, linked static non-PIE, run; probe loader stack alignment (`ABI.md` §3). 2) AArch64 equivalent (`svc`, x8=93), run under `qemu-aarch64`. 3) Calling-convention probe: `add40_2` across a call boundary; callee-saved sentinels; 7th/9th-arg stack slots (`ABI.md` §8 items 2,3,5). 4) Exit-truncation probe (300 → 44). 5) Record exact `as`/`ld` command lines + versions in `tests/m0/README.md` and `docs/M0_TOOLCHAIN_VALIDATION.md` §3/§8; amend `ABI.md` §7 assumptions that fail, via DECISION_LOG entry.
+- **Files:** `tests/m0/scripts/run_all.sh` (central entrypoint), `tests/m0/scripts/run_x86_64.sh`, `tests/m0/scripts/run_aarch64.sh`, `tests/m0/scripts/run_reloc.sh`, `tests/m0/scripts/negative_tests.sh`, `tests/m0/README.md`, `docs/M0_TOOLCHAIN_VALIDATION.md`.
 - **Interfaces:** none (spike); freezes dialects/flags/relocation forms for M5/M6.
 - **Dependencies:** external toolchain approval only.
 - **Positive tests:** exit codes == 42 both targets; `readelf -h` Machine=`Advanced Micro Devices X86-64` / `AArch64`, Entry=`_start`; truncation probe == 44; alignment probe passes.
-- **Negative tests:** deliberately wrong syscall number / dialect directive → assembler or runtime failure recorded (proves the harness can fail).
+- **Negative tests:** wrong syscall number / dialect directive / wrong exit code / assembler failure / linker failure / missing tool / missing relocation record / incorrect relocation type / wrong undefined-symbol diagnostic — each recorded as FAIL or BLOCKED, proving the harness can fail (see `tests/m0/scripts/negative_tests.sh`).
 - **Acceptance:** all probes pass on the recorded machine; results logged with versions. **M0 COMPLETE (Session 02):** x86-64 and AArch64 assembler/linker/ELF inspection/execution/ABI probes all PASS; relocation & linking validated; recorded in `docs/M0_TOOLCHAIN_VALIDATION.md` and `tests/m0/`.
-- **Completion:** M0 gate passed on 2026-12-26; environment Debian 13 / binutils 2.44 (native x86-64) + binutils-aarch64-linux-gnu 2.44 + qemu-aarch64 10.0.13 (cross). No corrections to `ABI.md` required. **Next:** M1.
+- **Completion:** M0 gate passed on 2026-12-26 (Session 02.2 closure); environment Debian 13 / binutils 2.44 (native x86-64) + binutils-aarch64-linux-gnu 2.44 + qemu-aarch64 10.0.13 (cross). No corrections to `ABI.md` required. All evidence in `docs/M0_TOOLCHAIN_VALIDATION.md` and `tests/m0/`. Result valid for the cloud Linux validation environment only — not transferable to the developer's Windows 10 machine (no toolchain installed there). **Next:** M1.
 
 ## M1 — Lexer
 - **Objective:** tokens per `GRAMMAR.md` §1 for the `hydro` host build.

@@ -1,0 +1,65 @@
+name: M0 Toolchain Validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: m0-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  m0:
+    runs-on: ubuntu-latest
+    # Hydrolang M0 is Assembly-only toolchain/ABI validation. No compiler,
+    # lexer, parser, IR, backend, runtime, or stdlib is exercised here.
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install M0 dependencies
+        # Only what M0 requires: AArch64 cross-binutils + QEMU user-mode.
+        # x86-64 binutils (as/ld/readelf/nm/objdump) are pre-installed on
+        # ubuntu-latest. No GCC/Clang/LLVM/QEMU-system-emulation installed.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            binutils-aarch64-linux-gnu \
+            qemu-user
+
+      - name: Validate toolchain versions
+        run: |
+          echo "--- x86-64 ---"
+          as --version | head -1
+          ld --version | head -1
+          readelf --version | head -1
+          echo "--- AArch64 cross ---"
+          aarch64-linux-gnu-as --version | head -1
+          aarch64-linux-gnu-ld --version | head -1
+          aarch64-linux-gnu-readelf --version | head -1
+          echo "--- QEMU ---"
+          qemu-aarch64 --version
+
+      - name: Bash syntax validation
+        run: |
+          for f in tests/m0/scripts/*.sh; do
+            bash -n "$f" || { echo "syntax error in $f"; exit 1; }
+          done
+          echo "all M0 shell scripts pass bash -n"
+
+      - name: Run complete M0 suite (central entrypoint)
+        run: bash tests/m0/scripts/run_all.sh
+
+      - name: Run negative / adversarial validation
+        run: bash tests/m0/scripts/negative_tests.sh
+
+      - name: Upload M0 logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m0-logs
+          path: |
+            tests/m0/scripts/*.sh
+          retention-days: 1
