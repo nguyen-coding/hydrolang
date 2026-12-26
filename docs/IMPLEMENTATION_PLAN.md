@@ -4,8 +4,7 @@
   testable with measurable acceptance criteria. Do not start a milestone
   whose prerequisites fail. "Done" requires executed tests with recorded
   environment + results (`TESTING_STRATEGY.md`).
-- **Status:** SPECIFIED. No milestone is started; M0 is blocked on toolchain
-  installation approval (`ABI.md` §7 assumptions, §8 probes).
+- **Status:** SPECIFIED. M0 (Toolchain Validation) is COMPLETE per Session 02; all other milestones are not started. M1 requires the frozen grammar + token layout and the now-passing M0 gate.
 - **Dependency rule (Session 01.2):** M1 requires the frozen grammar + token
   layout (`GRAMMAR.md`, `DATA_LAYOUT.md` §5); M2 requires M1; M3 requires
   the AST + type contracts (`DATA_LAYOUT.md` §6, `TYPE_SYSTEM.md`); M4
@@ -30,10 +29,8 @@ Failure cases · Risks · Deliverables · Next.
 - **Dependencies:** external toolchain approval only.
 - **Positive tests:** exit codes == 42 both targets; `readelf -h` Machine=`Advanced Micro Devices X86-64` / `AArch64`, Entry=`_start`; truncation probe == 44; alignment probe passes.
 - **Negative tests:** deliberately wrong syscall number / dialect directive → assembler or runtime failure recorded (proves the harness can fail).
-- **Acceptance:** all probes pass on the recorded machine; results logged with versions.
-- **Failure cases:** assembler rejects a directive, loader alignment differs, default `ld` script misplaces sections → record, amend `ABI.md` by decision entry, then proceed. If no toolchain can be installed, M0 stays BLOCKED and nothing else starts.
-- **Risks:** sandbox stays toolchain-free (blocks everything); cross-binutils quirks.
-- **Deliverables:** working spike + logged commands/versions. **Next:** M1.
+- **Acceptance:** all probes pass on the recorded machine; results logged with versions. **M0 COMPLETE (Session 02):** x86-64 and AArch64 assembler/linker/ELF inspection/execution/ABI probes all PASS; relocation & linking validated; recorded in `docs/M0_TOOLCHAIN_VALIDATION.md` and `tests/m0/`.
+- **Completion:** M0 gate passed on 2026-12-26; environment Debian 13 / binutils 2.44 (native x86-64) + binutils-aarch64-linux-gnu 2.44 + qemu-aarch64 10.0.13 (cross). No corrections to `ABI.md` required. **Next:** M1.
 
 ## M1 — Lexer
 - **Objective:** tokens per `GRAMMAR.md` §1 for the `hydro` host build.

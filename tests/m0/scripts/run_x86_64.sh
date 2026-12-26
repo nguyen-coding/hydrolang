@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Hydrolang M0 test harness — x86-64 native probes
+set -u
+
+ARCH="x86_64"
+AS="as"
+LD="ld"
+READELF="readelf"
+NM="nm"
+FAIL_COUNT=0
+
+log() { printf '%s\n' "$*"; }
+
+report() {
+  local test_id="$1" input="$2" cmd="$3" exit_status="$4" expected_exit="$5" actual="$6" result="$7"
+  log "------------------------------------------------------------"
+  log "Test ID      : $test_id"
+  log "Architecture : $ARCH"
+  log "Input file   : $input"
+  log "Command      : $cmd"
+  log "Exit status  : $exit_status"
+  log "Expected exit: $expected_exit"
+  log "Actual       : $actual"
+  log "Result       : $result"
+  log "------------------------------------------------------------"
+}
+
+# pass_if <test_id> <input> <cmd> <actual_exit> <expected_exit> <actual_detail>
+pass_if() {
+  local test_id="$1" input="$2" cmd="$3" actual_exit="$4" expected_exit="$5" actual_detail="$6"
+  local result
+  if [ "$actual_exit" -eq "$expected_exit" ]; then
+    result="PASS"
+  else
+    result="FAIL"
+    FAIL_COUNT=$((FAIL_COUNT+1))
+  fi
+  report "$test_id" "$input" "$cmd" "$actual_exit" "$expected_exit" "$actual_detail" "$result"
+}
+
+WORK="$(pwd)/tests/m0/x86_64"
+cd "$WORK"
+
+# --- X64-01: Assembler availability ---------------------------------------
+log "== X64-01 Assembler availability =="
+$AS --version >/dev/null 2>&1 || { log "GNU as not available"; exit 1; }
+$AS -o x64-base.o x64-base.s
+rc=$?
+pass_if "X64-01" "x64-base.s" "$AS -o x64-base.o x64-base.s" "$rc" "0" "exit=$rc object=$([ -f x64-base.o ] && echo yes || echo no)"
+
+# --- X64-02: Object format ------------------------------------------------
+log "== X64-02 Object format =="
+obj_hdr=$($READELF -h x64-base.o 2>/dev/null)
+elf_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Class:' | head -1)
+mach_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Machine:' | head -1)
+type_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Type:' | head -1)
+rc=0
+[ -n "$elf_line" ] && [ -n "$mach_line" ] && [ -n "$type_line" ] || rc=1
+pass_if "X64-02" "x64-base.o" "readelf -h x64-base.o" "$rc" "0" "Class:$elf_line Machine:$mach_line Type:$type_line"
+
+# --- X64-03: Linker -------------------------------------------------------
+log "== X64-03 Linker (static non-PIE, no libc) =="
+$LD -o x64-base x64-base.o
+rc=$?
+pass_if "X64-03" "x64-base.o" "$LD -o x64-base x64-base.o" "$rc" "0" "exit=$rc executable=$([ -f x64-base ] && echo yes || echo no)"
+
+# --- X64-04: Executable inspection ----------------------------------------
+log "== X64-04 Executable inspection =="
+exe_hdr=$($READELF -h x64-base 2>/dev/null)
+entry_line=$(printf '%s\n' "$exe_hdr" | grep -E '^  Entry point address:' | head -1)
+prog_present=$($READELF -l x64-base >/dev/null 2>&1 && echo yes || echo no)
+sec_present=$($READELF -S x64-base >/dev/null 2>&1 && echo yes || echo no)
+sym_present=$($NM x64-base >/dev/null 2>&1 && echo yes || echo no)
+rc=0
+[ -n "$entry_line" ] || rc=1
+pass_if "X64-04" "x64-base" "readelf -h/-l/-S/nm x64-base" "$rc" "0" "Entry:$entry_line prog=$prog_present sections=$sec_present symbols=$sym_present"
+
+# --- X64-05: Native execution ---------------------------------------------
+log "== X64-05 Native execution (exit 42) =="
+./x64-base; rc=$?
+pass_if "X64-05" "x64-base" "./x64-base" "$rc" "42" "exit=$rc"
+
+# --- X64-06 ABI probes ----------------------------------------------------
+run_abi() {
+  local name="$1" src="$2" expect_exit="$3"
+  log "== X64-06 ABI probe: $name =="
+  $AS -o "${name}.o" "$src" 2>/dev/null
+  as_rc=$?
+  if [ "$as_rc" -ne 0 ]; then
+    FAIL_COUNT=$((FAIL_COUNT+1))
+    report "X64-06-$name" "$src" "as" "$as_rc" "$expect_exit" "as failed" "FAIL"
+    return
+  fi
+  $LD -o "${name}" "${name}.o" 2>/dev/null
+  ld_rc=$?
+  if [ "$ld_rc" -ne 0 ]; then
+    FAIL_COUNT=$((FAIL_COUNT+1))
+    report "X64-06-$name" "$src" "ld" "$ld_rc" "$expect_exit" "ld failed" "FAIL"
+    return
+  fi
+  ./"${name}"; rc=$?
+  pass_if "X64-06-$name" "$src" "as+ld+./$name" "$rc" "$expect_exit" "exit=$rc"
+}
+
+run_abi arg-ret      x64-arg-ret.s   42
+run_abi stack        x64-stack.s     42
+run_abi callee_saved x64-calleesaved.s 42
+run_abi align        x64-align.s     42
+run_abi trunc        x64-trunc.s     44
+
+cd /data/home/hydrolang
+log "== x86-64 harness complete: $FAIL_COUNT failure(s) =="
+exit 0

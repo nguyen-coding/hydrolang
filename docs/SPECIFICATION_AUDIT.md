@@ -37,7 +37,7 @@ were re-read and grepped for stale claims (§4 checks).
 
 | ID | Issue | Resolution | Doc |
 |---|---|---|---|
-| P1-1 | psABI/AAPCS64 register rules SPECIFIED from summaries, full texts not re-verified; §2.3 Hydrolang stack-slot deviation from psABI narrower slots | Rules stated completely as Hydrolang normative; deviation explicitly recorded; closure = M0 text check + probes. **Open until M0** (§5) | `ABI.md` §2.3/§7/§9 |
+| P1-1 | psABI/AAPCS64 register rules SPECIFIED from summaries, full texts not re-verified; §2.3 Hydrolang stack-slot deviation from psABI narrower slots | Rules stated completely as Hydrolang normative; deviation explicitly recorded; closure = M0 text check + probes. **CLOSED by M0** (primary texts reviewed, `ABI.md` §8 probes executed and passed on both targets; deviation stands as a deliberate Hydrolang-to-Hydrolang rule; C-interop remains DEFERRED) | `ABI.md` §2.3/§7/§9 |
 | P1-2 | Struct-by-value classification deferred to M5 guessing | Hidden-copy argument + hidden-result return on both arches (x86 `rdi`, AArch64 `x8`); classification DEFERRED | `ABI.md` §2.3, HYD-DEC-018 |
 | P1-3 | Sub-64-bit arg/return extension unspecified (upper bits) | Defined: zero-extend unsigned/bool/char, sign-extend signed (args + returns, both arches) | `ABI.md` §2.1/§2.2 |
 | P1-4 | Module naming, module-`let` evaluation, param mutability, empty struct, zero-length array all unspecified | File-stem module names; compile-time constant initializers; params immutable; empty/zero rejected | HYD-DEC-020, `GRAMMAR.md` §6 |
@@ -114,8 +114,8 @@ not contradictions (§5).
 
 | Item | Kind | Evidence required to close |
 |---|---|---|
-| P1-1: psABI/AAPCS64 full-text re-verification; Hydrolang 8-byte stack-slot deviation vs psABI C-interop | UNRESOLVED until M0 (spec is implementable as written for Hydrolang-to-Hydrolang calls) | M0: read primary PDFs, run `ABI.md` §8 probes; decide whether deviation stands (recorded in HYD-DEC-018) |
-| M0 toolchain existence (as/ld/qemu) in any environment | BLOCKED on installation approval | Approved install + M0 spike execution |
+| P1-1: psABI/AAPCS64 full-text re-verification; Hydrolang 8-byte stack-slot deviation vs psABI C-interop | RESOLVED by M0 (Session 02): primary texts reviewed against `ABI.md` §2; M0 probes (§8 items 1–5, 7, 8, 10) passed on both x86-64 and AArch64, confirming register/stack/alignment rules and loader alignment; the recorded stack-slot deviation stands as a deliberate Hydrolang-to-Hydrolang rule. C-interop remains DEFERRED. | M0 execution evidence in `docs/M0_TOOLCHAIN_VALIDATION.md` and `tests/m0/` |
+| M0 toolchain existence (as/ld/qemu) in any environment | RESOLVED by M0 (Session 02): native binutils 2.44 (x86-64) pre-existing; `binutils-aarch64-linux-gnu` 2.44 + `qemu-aarch64` 10.0.13 installed with explicit approval; M0 spike executed and passed on both targets. | `docs/M0_TOOLCHAIN_VALIDATION.md`, `tests/m0/` |
 | Loader stack alignment at `_start` | Assumption (documented, probe defined) | M0 alignment probe (ABI §8 item 1) |
 | Symbol hash capacity / intern-table geometry | Implementation parameters (abstract by design) | Recorded by amendment at M3 |
 | Future keywords (`for`, `break`, …) currently usable as identifiers | Known compatibility risk, accepted for v0.1.0 | Reserve by decision before adding those features |
@@ -173,7 +173,7 @@ New findings from this audit (all corrected in-session except where noted):
 - P1-1 (UNRESOLVED until M0): psABI/AAPCS64 full-text re-verification and
   the recorded Hydrolang stack-slot deviation — the spec is implementable
   as written for Hydrolang-to-Hydrolang calls; M0 closes this by execution.
-- M0 execution itself: BLOCKED on toolchain installation approval.
+- M0 execution itself: COMPLETE (Session 02) — toolchain installed with approval and all M0 probes passed on both targets.
 - Deferred (decided, not blockers): register-classified structs, general
   heap, generics/function pointers, future-keyword reservation.
 
