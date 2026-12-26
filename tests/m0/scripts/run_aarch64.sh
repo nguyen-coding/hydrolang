@@ -199,7 +199,11 @@ stack_ref="no"
 if [ "$od_rc" -eq 0 ] && grep -Eq 'ldr.*\[sp\]' arm64-stack.dis; then
   stack_ref="yes"
 fi
-pass_if "ARM64-07" "arm64-stack.s" "objdump -d arm64-stack.o | grep ldr.*\[sp\]" "$od_rc" "0" "objdump_rc=$od_rc stack_ref=$stack_ref"
+# Pass/fail depends on the stack reference being FOUND (stack_ref=yes),
+# not merely on objdump running.
+stack_check_rc=0
+[ "$od_rc" -eq 0 ] && [ "$stack_ref" = "yes" ] || stack_check_rc=1
+pass_if "ARM64-07" "arm64-stack.s" "objdump -d arm64-stack.o | grep ldr.*\[sp\]" "$stack_check_rc" "0" "objdump_rc=$od_rc stack_ref=$stack_ref"
 
 TOTAL=$((FAIL_COUNT + BLOCKED_COUNT))
 log "== AArch64 harness complete: $PASS_COUNT passed, $FAIL_COUNT failure(s), $BLOCKED_COUNT blocked =="

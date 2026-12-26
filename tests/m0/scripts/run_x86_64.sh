@@ -200,7 +200,13 @@ stack_ref="no"
 if [ "$od_rc" -eq 0 ] && grep -Eq '\[rsp\+0x8\]' x64-stack.dis; then
   stack_ref="yes"
 fi
-pass_if "X64-07" "x64-stack.s" "objdump -d -M intel x64-stack.o | grep \[rsp+0x8\]" "$od_rc" "0" "objdump_rc=$od_rc stack_ref=$stack_ref"
+# Pass/fail depends on the stack reference being FOUND (stack_ref=yes),
+# not merely on objdump running. od_rc=0 alone is insufficient: objdump may
+# succeed yet emit no [rsp+0x8] operand, which would vacuously "pass" this
+# probe while verifying nothing about the 7th stack argument.
+stack_check_rc=0
+[ "$od_rc" -eq 0 ] && [ "$stack_ref" = "yes" ] || stack_check_rc=1
+pass_if "X64-07" "x64-stack.s" "objdump -d -M intel x64-stack.o | grep \[rsp+0x8\]" "$stack_check_rc" "0" "objdump_rc=$od_rc stack_ref=$stack_ref"
 
 TOTAL=$((FAIL_COUNT + BLOCKED_COUNT))
 log "== x86-64 harness complete: $PASS_COUNT passed, $FAIL_COUNT failure(s), $BLOCKED_COUNT blocked =="

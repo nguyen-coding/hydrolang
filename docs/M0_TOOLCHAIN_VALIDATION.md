@@ -227,6 +227,7 @@ Undefined-symbol: `ld` exits non-zero for both `x64-reloc-undef` and `arm64-relo
 | F-02-03 | High | Relocation tests did not verify the assembler succeeded or the object's relocation type; undefined-symbol tests could count a failed assembler as a "link failure"; data tests replaced the loaded value with a constant. | `run_reloc.sh` now: assembles → verifies object exists → inspects `readelf -r` for the exact relocation type → links → verifies executable → executes and checks the exit code comes from the symbol/call. Undefined-symbol tests require assembler success + `U` symbol in `nm` + linker failure + diagnostic naming the symbol. Data tests use the loaded value as the exit code. |
 | F-02-04 | Medium | Hardcoded absolute path `/data/home/hydrolang` and cwd-relative `cd tests/m0/...` broke portability; scripts left artifacts in fixture dirs. | All scripts resolve the repo root from `BASH_SOURCE`, copy fixtures to an isolated `mktemp -d` work dir, clean up via `trap`, and never hardcode workspace paths. Verified by running `run_all.sh` from `/tmp`. |
 | F-02-05 | Medium | No central entrypoint; no negative/adversarial validation. | Added `tests/m0/scripts/run_all.sh` (central entrypoint) and `tests/m0/scripts/negative_tests.sh` (15 mandatory scenarios, all pass). |
+| F-02-06 | High | X64-07/ARM64-07 stack-argument disassembly probe gated pass/fail on objdump's exit code (`od_rc`) rather than whether the stack reference (`[rsp+0x8]` / `[sp]`) was actually found. `stack_ref` was computed but never influenced PASS/FAIL, so a fixture that exits correctly but reads no stack argument would still make the suite report PASS and exit 0 — a vacuous, suite-level false PASS. | Gate X64-07/ARM64-07 on `stack_check_rc` (0 only when `od_rc=0` AND `stack_ref=yes`), not `od_rc` alone. Verified: original fixture → PASS; broken fixture (exit 42 but no stack-arg access) → FAIL, suite exit 1. |
 
 ---
 
@@ -363,7 +364,7 @@ All tests executed, exit code 0, result PASS — unless noted BLOCKED (none obse
 | B — x86-64 ABI and ELF Auditor | Verified SysV AMD64 ABI, ELF64, GNU as `+4` offset, relocations | Completed — all claims confirmed against observed machine code |
 | C — AArch64 ABI and ELF Auditor | Verified AAPCS64 ABI, ELF64/AArch64, QEMU, relocation names | Completed — all checks pass (read-only) |
 | D — M0 Specification and Acceptance Auditor | Acceptance traceability, doc inconsistencies, cloud-vs-local | Completed — M0 completion justified for cloud Linux only; flagged 2 doc inconsistencies (fixed in `IMPLEMENTATION_PLAN.md`) |
-| E — Adversarial Verification Reviewer | Attack scenarios against final harness | Completed (partial — sandbox friction on scenario 5) — scenarios 1–4 correctly detected (FAIL); scenarios 5–10 in progress, blocked by terminal-wrapper PATH restrictions, not a harness defect. Main-agent negative_tests.sh covers all 15 mandatory scenarios and passes 15/15, including missing-tool→BLOCKED. No false-PASS path found in harness source. |
+| E — Adversarial Verification Reviewer | Attack scenarios against final harness | Completed — all 10 mandatory attack scenarios correctly detected (FAIL/BLOCKED). One defect found and fixed (F-02-06): X64-07/ARM64-07 gated pass/fail on objdump's exit code rather than whether the stack reference was actually found, allowing a vacuous suite-level false PASS. Fixed to gate on `stack_ref=yes`. Main-agent negative_tests.sh also passes 15/15. No remaining false-PASS path found in harness source. |
 
 All sub-agent reviews were read-only on the repository; no repo files were modified by reviewers.
 
@@ -373,8 +374,8 @@ All sub-agent reviews were read-only on the repository; no repo files were modif
 
 | Document | Change |
 |---|---|
-| `tests/m0/scripts/run_x86_64.sh` | Rewrote: portable paths, temp-dir isolation, independent exit capture, X64-07 disassembly probe, no hardcoded `/data/home/hydrolang` |
-| `tests/m0/scripts/run_aarch64.sh` | Rewrote: same as above + ARM64-07 disassembly probe |
+| `tests/m0/scripts/run_x86_64.sh` | Rewrote: portable paths, temp-dir isolation, independent exit capture, X64-07 disassembly probe (gated on `stack_ref=yes`, not objdump exit code — fixes F-02-06), no hardcoded `/data/home/hydrolang` |
+| `tests/m0/scripts/run_aarch64.sh` | Rewrote: same as above + ARM64-07 disassembly probe (gated on `stack_ref=yes`, fixes F-02-06) |
 | `tests/m0/scripts/run_reloc.sh` | Rewrote: independent assemble/inspect/link/execute steps, exact relocation-type verification, strict undefined-symbol handling (assembler must succeed + `U` symbol + linker fails + diag names symbol) |
 | `tests/m0/scripts/run_all.sh` | New: central entrypoint running all 3 mandatory suites, preserves results, nonzero exit on FAIL/BLOCKED |
 | `tests/m0/scripts/negative_tests.sh` | New: 15 mandatory adversarial scenarios, all pass |
