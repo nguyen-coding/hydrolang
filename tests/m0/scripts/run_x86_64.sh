@@ -8,6 +8,7 @@ LD="ld"
 READELF="readelf"
 NM="nm"
 FAIL_COUNT=0
+BLOCKED_COUNT=0
 
 log() { printf '%s\n' "$*"; }
 
@@ -33,17 +34,47 @@ pass_if() {
     result="PASS"
   else
     result="FAIL"
-    FAIL_COUNT=$((FAIL_COUNT+1))
+    FAIL_COUNT=$((FAIL_COUNT + 1))
   fi
   report "$test_id" "$input" "$cmd" "$actual_exit" "$expected_exit" "$actual_detail" "$result"
 }
 
+# blocked_if <test_id> <input> <cmd> <reason>
+blocked_if() {
+  local test_id="$1" input="$2" cmd="$3" reason="$4"
+  BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
+  report "$test_id" "$input" "$cmd" "n/a" "n/a" "BLOCKED: $reason" "BLOCKED"
+}
+
+# check_tool <tool> -> returns 0 if available, reports BLOCKED and returns 1 if missing
+check_tool() {
+  local tool="$1"
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    log "BLOCKED: required tool '$tool' not found on PATH"
+    return 1
+  fi
+  return 0
+}
+
 WORK="$(pwd)/tests/m0/x86_64"
-cd "$WORK"
+cd "$WORK" || { log "BLOCKED: cannot cd to $WORK"; exit 1; }
+
+# --- Tool availability checks ----------------------------------------------
+log "== Tool availability checks =="
+check_tool "$AS"   || blocked_if "X64-TOOL" "n/a" "$AS" "missing"
+check_tool "$LD"   || blocked_if "X64-TOOL" "n/a" "$LD" "missing"
+check_tool "$READELF" || blocked_if "X64-TOOL" "n/a" "$READELF" "missing"
+check_tool "$NM"   || blocked_if "X64-TOOL" "n/a" "$NM" "missing"
+
+if [ "$BLOCKED_COUNT" -gt 0 ]; then
+  log "== x86-64 harness BLOCKED: $BLOCKED_COUNT required tool(s) missing =="
+  cd /data/home/hydrolang || exit 1
+  exit 1
+fi
 
 # --- X64-01: Assembler availability ---------------------------------------
 log "== X64-01 Assembler availability =="
-$AS --version >/dev/null 2>&1 || { log "GNU as not available"; exit 1; }
+$AS --version >/dev/null 2>&1 || { blocked_if "X64-01" "x64-base.s" "$AS --version" "as --version failed"; exit 1; }
 $AS -o x64-base.o x64-base.s
 rc=$?
 pass_if "X64-01" "x64-base.s" "$AS -o x64-base.o x64-base.s" "$rc" "0" "exit=$rc object=$([ -f x64-base.o ] && echo yes || echo no)"
@@ -87,14 +118,14 @@ run_abi() {
   $AS -o "${name}.o" "$src" 2>/dev/null
   as_rc=$?
   if [ "$as_rc" -ne 0 ]; then
-    FAIL_COUNT=$((FAIL_COUNT+1))
+    FAIL_COUNT=$((FAIL_COUNT + 1))
     report "X64-06-$name" "$src" "as" "$as_rc" "$expect_exit" "as failed" "FAIL"
     return
   fi
   $LD -o "${name}" "${name}.o" 2>/dev/null
   ld_rc=$?
   if [ "$ld_rc" -ne 0 ]; then
-    FAIL_COUNT=$((FAIL_COUNT+1))
+    FAIL_COUNT=$((FAIL_COUNT + 1))
     report "X64-06-$name" "$src" "ld" "$ld_rc" "$expect_exit" "ld failed" "FAIL"
     return
   fi
@@ -108,6 +139,11 @@ run_abi callee_saved x64-calleesaved.s 42
 run_abi align        x64-align.s     42
 run_abi trunc        x64-trunc.s     44
 
-cd /data/home/hydrolang
-log "== x86-64 harness complete: $FAIL_COUNT failure(s) =="
-exit 0
+cd /data/home/hydrolang || exit 1
+TOTAL=$((FAIL_COUNT + BLOCKED_COUNT))
+log "== x86-64 harness complete: $FAIL_COUNT failure(s), $BLOCKED_COUNT blocked =="
+if [ "$TOTAL" -gt 0 ]; then
+  exit 1
+else
+  exit 0
+fi

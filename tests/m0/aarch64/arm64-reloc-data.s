@@ -9,5 +9,4 @@ _start:
     add x0, x0, :lo12:the_answer
     ldr w0, [x0]
     mov x8, 93
-    mov x0, 42
     svc #0
