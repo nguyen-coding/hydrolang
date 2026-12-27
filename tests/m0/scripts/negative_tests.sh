@@ -61,6 +61,10 @@ neg_record() {
 judge() {
   local rc="$1" out="$2"
   if [ "$rc" -eq 0 ]; then
+    # Exit 0 but output indicates failure -> inconsistent, report FAIL
+    if printf '%s\n' "$out" | grep -Eq 'FAIL:|Result       : FAIL'; then
+      echo "FAIL"; return
+    fi
     echo "PASS"; return
   fi
   if printf '%s\n' "$out" | grep -Eq 'BLOCKED'; then
@@ -233,6 +237,90 @@ out="$(bash "$NEG_ALL" 2>&1)"; rc=$?
 actual="$(judge "$rc" "$out")"
 neg_record "20. Clean execution after fault removed" "PASS" "$actual" \
   "invoked $NEG_ALL (no fault); rc=$rc"
+
+# --- 21. Missing executable -> FAIL ------------------------------------------
+out="$(bash "$NEG_X64" /nonexistent/path/to/executable x86-64 2>&1)"; rc=$?
+actual="$(judge "$rc" "$out")"
+neg_record "21. Missing executable" "FAIL" "$actual" \
+  "invoked $NEG_X64 /nonexistent/path/to/executable x86-64; rc=$rc"
+
+# --- 22. Missing program headers (e_phnum=0) -> FAIL -------------------------
+# Build a minimal ELF64 EXEC header with no program headers (e_phnum=0),
+# nonzero entry point, correct class/data/machine/type. validate_executable
+# must reject it because there are no LOAD segments.
+printf '\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00\x01\x00\x00\x00\x78\x10\x40\x00\x00\x00\x00\x00\x00\x00\x00\x00\x40\x00\x00\x00\x00\x00\x00\x00' > "$WS/no_phdr"
+chmod +x "$WS/no_phdr"
+out="$(bash "$NEG_X64" "$WS/no_phdr" x86-64 2>&1)"; rc=$?
+actual="$(judge "$rc" "$out")"
+neg_record "22. Missing program headers" "FAIL" "$actual" \
+  "invoked $NEG_X64 $WS/no_phdr x86-64; rc=$rc"
+
+# --- 23. Diagnostic fault injection -> FAIL ----------------------------------
+# Inject a linker whose diagnostic does NOT contain the expected undefined
+# symbol. The harness's undefined-symbol sub-test (RELOC-*-05) requires the
+# diagnostic to name the symbol; a wrong diagnostic must be rejected.
+# Build a wrapper that calls the real ld but replaces the diagnostic.
+mkdir -p "$WS/fakeld"
+cat > "$WS/fakeld/ld" << 'WRAPPER'
+#!/bin/bash
+# Wrapper around ld that emits a diagnostic NOT naming the expected symbol.
+real_ld="$(command -v ld.real 2>/dev/null || command -v ld)"
+# Run the real linker, suppress its stderr so only our diagnostic is seen.
+"$real_ld" "$@" 2>/dev/null
+real_rc=$?
+# Override stderr with a wrong diagnostic (does not name missing_sym)
+echo "ld: error: undefined reference to some_other_symbol" >&2
+exit $real_rc
+WRAPPER
+chmod +x "$WS/fakeld/ld"
+# Also provide ld.real as the actual ld for the wrapper to call
+cp "$(command -v ld)" "$WS/fakeld/ld.real"
+
+# Run the relocation harness with the fakeld directory first on PATH
+out="$(PATH="$WS/fakeld:$PATH" bash "$NEG_RELOC" 2>&1)"; rc=$?
+actual="$(judge "$rc" "$out")"
+neg_record "23. Diagnostic fault injection" "FAIL" "$actual" \
+  "invoked $NEG_RELOC with fakeld on PATH; wrong diagnostic (names some_other_symbol, not missing_sym); rc=$rc"
+
+# --- 24. Framework self-test: unexpected nonzero exit detected ---------------
+# Verify the judge() function correctly detects an unexpected nonzero exit.
+fake_rc=1
+fake_out="PASS: everything looks fine"
+fake_actual="$(judge "$fake_rc" "$fake_out")"
+if [ "$fake_actual" = "FAIL" ]; then
+  self_test_result="PASS"
+else
+  self_test_result="FAIL"
+fi
+neg_record "24. Framework self-test: nonzero exit detected" "PASS" "$self_test_result" \
+  "judge(rc=1, out='PASS: everything looks fine') -> $fake_actual"
+
+# --- 25. Framework self-test: unexpected zero exit detected ------------------
+# Verify the judge() function correctly detects an unexpected zero exit when
+# the harness reports failure.
+fake_rc=0
+fake_out="FAIL: something went wrong"
+fake_actual="$(judge "$fake_rc" "$fake_out")"
+if [ "$fake_actual" = "FAIL" ]; then
+  self_test_result="PASS"
+else
+  self_test_result="FAIL"
+fi
+neg_record "25. Framework self-test: zero exit with FAIL output detected" "PASS" "$self_test_result" \
+  "judge(rc=0, out='FAIL: something went wrong') -> $fake_actual"
+
+# --- 26. Framework self-test: missing prerequisite detected ------------------
+# Verify that a missing prerequisite produces BLOCKED, not PASS.
+fake_rc=1
+fake_out="BLOCKED: required tool 'ld' not found on PATH"
+fake_actual="$(judge "$fake_rc" "$fake_out")"
+if [ "$fake_actual" = "BLOCKED" ]; then
+  self_test_result="PASS"
+else
+  self_test_result="FAIL"
+fi
+neg_record "26. Framework self-test: missing prerequisite -> BLOCKED" "PASS" "$self_test_result" \
+  "judge(rc=1, out='BLOCKED: required tool ld not found') -> $fake_actual"
 
 echo ""
 TOTAL=$((NEG_PASS + NEG_FAIL + NEG_BLOCKED))

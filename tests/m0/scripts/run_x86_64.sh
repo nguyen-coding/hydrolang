@@ -224,9 +224,10 @@ pass_if() {
 }
 
 # blocked_if <test_id> <input> <cmd> <reason>
+# Note: BLOCKED_COUNT is incremented by report() for the BLOCKED result;
+# do not increment here to avoid double-counting.
 blocked_if() {
   local test_id="$1" input="$2" cmd="$3" reason="$4"
-  BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
   report "$test_id" "$input" "$cmd" "n/a" "n/a" "BLOCKED: $reason" "BLOCKED"
 }
 
@@ -242,11 +243,11 @@ check_tool() {
 
 # --- Tool availability checks ------------------------------------------------
 log "== Tool availability checks =="
-check_tool "$AS"    || blocked_if "X64-TOOL"   "n/a" "$AS"   "missing"
-check_tool "$LD"    || blocked_if "X64-TOOL"   "n/a" "$LD"   "missing"
-check_tool "$READELF" || blocked_if "X64-TOOL" "n/a" "$READELF" "missing"
-check_tool "$NM"    || blocked_if "X64-TOOL"   "n/a" "$NM"   "missing"
-check_tool "$OBJDUMP" || blocked_if "X64-TOOL" "n/a" "$OBJDUMP" "missing"
+check_tool "$AS"    || blocked_if "X64-TOOL-as"   "n/a" "$AS"   "missing"
+check_tool "$LD"    || blocked_if "X64-TOOL-ld"   "n/a" "$LD"   "missing"
+check_tool "$READELF" || blocked_if "X64-TOOL-readelf" "n/a" "$READELF" "missing"
+check_tool "$NM"    || blocked_if "X64-TOOL-nm"   "n/a" "$NM"   "missing"
+check_tool "$OBJDUMP" || blocked_if "X64-TOOL-objdump" "n/a" "$OBJDUMP" "missing"
 
 if [ "$BLOCKED_COUNT" -gt 0 ]; then
   log "== x86-64 harness BLOCKED: $BLOCKED_COUNT required tool(s) missing =="
@@ -271,10 +272,10 @@ fi
 # --- X64-02: Object format (ELF64 / x86-64 / REL) ---------------------------
 log "== X64-02 Object format =="
 obj_hdr=$($READELF -h x64-base.o 2>/dev/null) || obj_hdr=""
-elf_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Class:' | head -1)
-data_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Data:' | head -1)
-mach_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Machine:' | head -1)
-type_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Type:' | head -1)
+elf_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Class:' | head -1 | sed 's/^[^:]*:[[:space:]]*//')
+data_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Data:' | head -1 | sed 's/^[^:]*:[[:space:]]*//')
+mach_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Machine:' | head -1 | sed 's/^[^:]*:[[:space:]]*//')
+type_line=$(printf '%s\n' "$obj_hdr" | grep -E '^  Type:' | head -1 | sed 's/^[^:]*:[[:space:]]*//')
 rc=0
 case "$elf_line" in *ELF64*) ;; *) rc=1;; esac
 case "$data_line" in *little*endian*) ;; *) rc=1;; esac
