@@ -363,12 +363,12 @@ All tests executed, exit code 0, result PASS — unless noted BLOCKED (none obse
 | Negative testing | PASS (28/28 scenarios) | PASS (28/28 scenarios) | ✅ | negative_tests.sh (28 scenarios, all executed end-to-end against the real harness scripts) |
 | Portability | PASS | PASS | ✅ | run from /tmp, no hardcoded paths |
 | Reproducibility | PASS | PASS | ✅ | identical output across runs |
-| CI | PASS | PASS | ✅ | GitHub Actions run ID 52121583302 success for commit `b7fd151` (https://github.com/nguyen-coding/hydrolang/actions/runs/52121583302); baseline commit `dfb8504` run #3 conclusion could not be independently verified and is not asserted as confirmed evidence |
+| CI | PASS | PASS | ✅ | GitHub Actions run ID 52121961468 success for commit `3a7a31b` (https://github.com/nguyen-coding/hydrolang/actions/runs/52121961468); baseline commit `dfb8504` run #3 conclusion could not be independently verified and is not asserted as confirmed evidence |
 | Documentation | PASS | PASS | ✅ | §H below |
 | Sub-agent review (A–E) | completed | completed | ✅ | independent reports |
 | Adversarial review (E) | Completed | Completed | ✅ | all 10 attack scenarios correctly detected (FAIL/BLOCKED); F-02-06 false-PASS path found and fixed; no remaining false-PASS path |
 
-**Final status: M0 COMPLETE** for the cloud Linux validation environment (x86-64 native + AArch64 cross under QEMU), with executed evidence on all mandatory acceptance conditions. CI workflow verified via GitHub Actions run ID 52121583302 (success) for commit `b7fd151` (https://github.com/nguyen-coding/hydrolang/actions/runs/52121583302); baseline commit `dfb8504` run #3 conclusion could not be independently verified and is not asserted as confirmed evidence. Not transferable to the developer's Windows 10 machine without separate toolchain installation and verification.
+**Final status: M0 COMPLETE** for the cloud Linux validation environment (x86-64 native + AArch64 cross under QEMU), with executed evidence on all mandatory acceptance conditions. CI workflow verified via GitHub Actions run ID 52121961468 (success) for commit `3a7a31b` (https://github.com/nguyen-coding/hydrolang/actions/runs/52121961468); baseline commit `dfb8504` run #3 conclusion could not be independently verified and is not asserted as confirmed evidence. Not transferable to the developer's Windows 10 machine without separate toolchain installation and verification.
 
 ---
 
@@ -403,7 +403,7 @@ All sub-agent reviews were read-only on the repository; no repo files were modif
 
 ## I. Remaining limitations / deferred
 
-- CI via GitHub Actions: not independently verified for the baseline. Run ID 52121583302 (success) for commit `b7fd151` (https://github.com/nguyen-coding/hydrolang/actions/runs/52121583302) validates toolchain installation, bash syntax, full M0 suite, end-to-end negative tests, and nonzero exit propagation on both x86-64 and AArch64. Baseline commit `dfb8504` run #3 conclusion could not be independently verified and is not asserted as confirmed evidence.
+- CI via GitHub Actions: not independently verified for the baseline. Run ID 52121961468 (success) for commit `3a7a31b` (https://github.com/nguyen-coding/hydrolang/actions/runs/52121961468) validates toolchain installation, bash syntax, full M0 suite, end-to-end negative tests, and nonzero exit propagation on both x86-64 and AArch64. Baseline commit `dfb8504` run #3 conclusion could not be independently verified and is not asserted as confirmed evidence.
 - Sub-agent E adversarial verdict: Completed — all 10 attack scenarios detected; F-02-06 false-PASS path fixed.
 - Deferred ABI functionality (not claimed by M0): struct-by-value, floating-point arguments/returns, variadic functions, register-classified structs, full C interoperability, dynamic linking / static-PIE, `.note.GNU-stack` emission (backend requirement at M5/M6), runtime/stdlib (`println`), M1 Lexer and beyond.
 - M0 result is valid for the cloud Linux environment only; the developer's Windows 10 machine has no toolchain and M0 was not run there.
