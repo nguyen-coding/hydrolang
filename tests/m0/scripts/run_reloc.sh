@@ -100,7 +100,7 @@ echo "============================================================"
 echo "RELOCATION & LINKING VALIDATION — x86-64 (native)"
 echo "============================================================"
 
-X64_FIXTURE_DIR="$REPO_ROOT/tests/m0/x86_64"
+X64_FIXTURE_DIR="${M0_X64_FIXTURE_DIR:-$REPO_ROOT/tests/m0/x86_64}"
 AS=as; LD=ld; RE=readelf; NM=nm
 
 check_tool "$AS" || blocked_if "RELOC-X64-TOOL" "x86-64" "tool check" "n/a" "$AS" "missing"
@@ -124,7 +124,7 @@ if [ "$as_rc" -ne 0 ] || [ ! -f reloc-global.o ]; then
   report "RELOC-X64-01" "x86-64" "global function call: assemble+object" "x64-reloc-global.s" \
     "$AS -o reloc-global.o x64-reloc-global.s" "$as_rc" "0" "assembler failed (rc=$as_rc) object=$([ -f reloc-global.o ] && echo yes || echo no)" "FAIL"
 else
-  reloc_out=$($RE -r reloc-global.o 2>/dev/null) || reloc_out=""
+  reloc_out=$($RE -r -W reloc-global.o 2>/dev/null) || reloc_out=""
   if printf '%s\n' "$reloc_out" | grep -Eq 'R_X86_64_PLT32'; then
     $LD -o reloc-global reloc-global.o
     ld_rc=$?
@@ -155,7 +155,7 @@ if [ "$as_rc" -ne 0 ] || [ ! -f reloc-data.o ]; then
   report "RELOC-X64-03" "x86-64" "global data reference: assemble+object" "x64-reloc-data.s" \
     "$AS -o reloc-data.o x64-reloc-data.s" "$as_rc" "0" "assembler failed (rc=$as_rc) object=$([ -f reloc-data.o ] && echo yes || echo no)" "FAIL"
 else
-  reloc_out=$($RE -r reloc-data.o 2>/dev/null) || reloc_out=""
+  reloc_out=$($RE -r -W reloc-data.o 2>/dev/null) || reloc_out=""
   if printf '%s\n' "$reloc_out" | grep -Eq 'R_X86_64_32S'; then
     $LD -o reloc-data reloc-data.o
     ld_rc=$?
@@ -216,7 +216,7 @@ echo "============================================================"
 echo "RELOCATION & LINKING VALIDATION — AArch64 (cross + QEMU)"
 echo "============================================================"
 
-ARM64_FIXTURE_DIR="$REPO_ROOT/tests/m0/aarch64"
+ARM64_FIXTURE_DIR="${M0_ARM64_FIXTURE_DIR:-$REPO_ROOT/tests/m0/aarch64}"
 AS=aarch64-linux-gnu-as
 LD=aarch64-linux-gnu-ld
 RE=aarch64-linux-gnu-readelf
@@ -245,7 +245,7 @@ if [ "$as_rc" -ne 0 ] || [ ! -f reloc-global.o ]; then
   report "RELOC-ARM64-01" "aarch64" "global function call: assemble+object" "arm64-reloc-global.s" \
     "$AS -o reloc-global.o arm64-reloc-global.s" "$as_rc" "0" "assembler failed (rc=$as_rc) object=$([ -f reloc-global.o ] && echo yes || echo no)" "FAIL"
 else
-  reloc_out=$($RE -r reloc-global.o 2>/dev/null) || reloc_out=""
+  reloc_out=$($RE -r -W reloc-global.o 2>/dev/null) || reloc_out=""
   if printf '%s\n' "$reloc_out" | grep -Eq 'R_AARCH64_CALL26'; then
     $LD -o reloc-global reloc-global.o
     ld_rc=$?
@@ -276,11 +276,18 @@ if [ "$as_rc" -ne 0 ] || [ ! -f reloc-data.o ]; then
   report "RELOC-ARM64-03" "aarch64" "global data reference: assemble+object" "arm64-reloc-data.s" \
     "$AS -o reloc-data.o arm64-reloc-data.s" "$as_rc" "0" "assembler failed (rc=$as_rc) object=$([ -f reloc-data.o ] && echo yes || echo no)" "FAIL"
 else
-  reloc_out=$($RE -r reloc-data.o 2>/dev/null) || reloc_out=""
+  reloc_out=$($RE -r -W reloc-data.o 2>/dev/null) || reloc_out=""
   has_adr="no"; has_add="no"
-  printf '%s\n' "$reloc_out" | grep -Eq 'R_AARCH64_ADR_PREL_PG_HI21|R_AARCH64_ADR_PRE' && has_adr="yes"
-  printf '%s\n' "$reloc_out" | grep -Eq 'R_AARCH64_ADD_ABS_LO12_NC|R_AARCH64_ADD_ABS' && has_add="yes"
-  if [ "$has_adr" = "yes" ] && [ "$has_add" = "yes" ]; then
+  has_adr_sym="no"; has_add_sym="no"
+  # Exact relocation names only (readelf -r -W emits full names; default
+  # readelf -r truncates long names such as R_AARCH64_ADR_PRE / R_AARCH64_ADD_ABS).
+  # Truncated or unrelated relocation names must be rejected.
+  printf '%s\n' "$reloc_out" | grep -Eq 'R_AARCH64_ADR_PREL_PG_HI21' && has_adr="yes"
+  printf '%s\n' "$reloc_out" | grep -Eq 'R_AARCH64_ADD_ABS_LO12_NC' && has_add="yes"
+  # Confirm relocation symbol names are exact.
+  printf '%s\n' "$reloc_out" | grep -Eq 'R_AARCH64_ADR_PREL_PG_HI21[[:space:]].*[[:space:]]\.rodata[[:space:]]' && has_adr_sym="yes"
+  printf '%s\n' "$reloc_out" | grep -Eq 'R_AARCH64_ADD_ABS_LO12_NC[[:space:]].*[[:space:]]\.rodata[[:space:]]' && has_add_sym="yes"
+  if [ "$has_adr" = "yes" ] && [ "$has_add" = "yes" ] && [ "$has_adr_sym" = "yes" ] && [ "$has_add_sym" = "yes" ]; then
     $LD -o reloc-data reloc-data.o
     ld_rc=$?
     if [ "$ld_rc" -ne 0 ] || [ ! -f reloc-data ]; then

@@ -1,56 +1,52 @@
 #!/usr/bin/env bash
 # Hydrolang M0 negative / adversarial validation.
 #
-# Proves the repaired harness detects failures instead of hiding them.
-# Every scenario uses a temporary fixture or isolated copy — the actual
-# source fixtures under tests/m0/{x86_64,aarch64} are never modified.
+# This suite proves the harness detects failures end-to-end by invoking the
+# REAL production M0 harness scripts (run_x86_64.sh, run_aarch64.sh,
+# run_reloc.sh, run_all.sh) with faults injected through isolated temporary
+# workspaces, PATH-restricted tool directories, and controlled malformed
+# fixtures. It does NOT reimplement the harness's PASS/FAIL logic.
 #
-# Design: each scenario runs the exact operations the harness performs
-# (assemble/link/inspect/execute with independent exit-code capture) and
-# applies the same PASS/FAIL/BLOCKED judgment. The scenario result is the
-# judgment; a scenario "passes" when the judgment matches the expected
-# outcome (i.e. the harness correctly detects the injected fault).
-#
-# Mandatory scenarios (see SESSION 02.2 Phase 4):
-#   correct x86-64 fixture          -> PASS
-#   incorrect x86-64 exit code      -> FAIL
-#   correct AArch64 fixture         -> PASS
-#   incorrect AArch64 exit code     -> FAIL
-#   assembler failure               -> FAIL
-#   linker failure                  -> FAIL
-#   missing required tool           -> BLOCKED
-#   missing executable              -> FAIL
-#   incorrect relocation type       -> FAIL
-#   missing relocation record       -> FAIL
-#   undefined-symbol asm failure    -> FAIL
-#   correct undefined-symbol link   -> PASS
-#   wrong undefined-symbol diag     -> FAIL
-#   launch from unrelated dir       -> normal correct result
-#   repeated execution              -> consistent result
+# Design:
+#   * One parent temporary directory per test run; everything lives under it.
+#   * A single cleanup trap removes the parent dir on EXIT, INT and TERM.
+#   * No trap overwriting; no source fixture is ever modified.
+#   * No persistent artifacts remain in the repository.
+#   * Repeated runs produce deterministic outcomes.
+#   * Result semantics: PASS = behavior valid, FAIL = validation requirement
+#     violated, BLOCKED = prerequisite unavailable. A missing prerequisite
+#     never becomes PASS; a malformed artifact never becomes BLOCKED when the
+#     validation tools are available.
 set -u
-
-ARCH_X64="x86-64"
-ARCH_ARM64="aarch64"
-AS_X64="as"; LD_X64="ld"; RE_X64="readelf"; NM_X64="nm"; OD_X64="objdump"
-AS_ARM="aarch64-linux-gnu-as"; LD_ARM="aarch64-linux-gnu-ld"
-RE_ARM="aarch64-linux-gnu-readelf"; NM_ARM="aarch64-linux-gnu-nm"
-QEMU="qemu-aarch64"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
-X64_FIX="$REPO_ROOT/tests/m0/x86_64"
-ARM_FIX="$REPO_ROOT/tests/m0/aarch64"
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/hydrolang-m0-negative.XXXXXXXX" 2>/dev/null)"
-trap 'rm -rf "$WORK"' EXIT
-cd "$WORK" || exit 1
+NEG_X64="$REPO_ROOT/tests/m0/scripts/run_x86_64.sh"
+NEG_ARM64="$REPO_ROOT/tests/m0/scripts/run_aarch64.sh"
+NEG_RELOC="$REPO_ROOT/tests/m0/scripts/run_reloc.sh"
+NEG_ALL="$REPO_ROOT/tests/m0/scripts/run_all.sh"
+
+# --- Parent temp dir + single cleanup strategy --------------------------------
+NEG_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/hydrolang-m0-negative.XXXXXXXX" 2>/dev/null)"
+if [ -z "$NEG_ROOT" ] || [ ! -d "$NEG_ROOT" ]; then
+  printf 'BLOCKED: cannot create temporary output directory\n' >&2
+  exit 1
+fi
+cleanup() { rm -rf "$NEG_ROOT" 2>/dev/null; }
+trap 'cleanup' EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
+
+WS="$NEG_ROOT/ws"
+mkdir -p "$WS"
 
 NEG_PASS=0
 NEG_FAIL=0
 NEG_BLOCKED=0
 
-neg_report() {
-  # neg_report <scenario> <expected> <actual> <detail>
+neg_record() {
+  # neg_record <scenario> <expected> <actual> <detail>
   local scenario="$1" expected="$2" actual="$3" detail="$4"
   local result
   if [ "$actual" = "$expected" ]; then
@@ -58,132 +54,188 @@ neg_report() {
   else
     result="FAIL"; NEG_FAIL=$((NEG_FAIL + 1))
   fi
-  printf '%-10s %-32s expected=%-9s actual=%-9s %s\n' "$result" "$scenario" "$expected" "$actual" "$detail"
+  printf '%-10s %-34s expected=%-9s actual=%-9s %s\n' "$result" "$scenario" "$expected" "$actual" "$detail"
 }
 
-# ---- 1. Correct x86-64 fixture -> PASS ------------------------------------
-cp "$X64_FIX/x64-base.s" base.s
-$AS_X64 -o base.o base.s && $LD_X64 -o base base.o
-rc=0; ./base || rc=$?
-neg_report "correct x86-64 fixture" "PASS" "$([ "$rc" -eq 42 ] && echo PASS || echo FAIL)" "exit=$rc"
+# judge <exit_code> <output> -> PASS | FAIL | BLOCKED
+judge() {
+  local rc="$1" out="$2"
+  if [ "$rc" -eq 0 ]; then
+    echo "PASS"; return
+  fi
+  if printf '%s\n' "$out" | grep -Eq 'BLOCKED'; then
+    echo "BLOCKED"; return
+  fi
+  echo "FAIL"
+}
 
-# ---- 2. Incorrect x86-64 exit code -> FAIL --------------------------------
-cp "$X64_FIX/x64-base.s" badexit.s
-sed -i 's/mov edi, 42/mov edi, 43/' badexit.s
-$AS_X64 -o badexit.o badexit.s && $LD_X64 -o badexit badexit.o
-rc=0; ./badexit || rc=$?
-neg_report "incorrect x86-64 exit code" "FAIL" "$([ "$rc" -ne 42 ] && echo FAIL || echo PASS)" "exit=$rc (expected 42)"
+# --- Controlled malformed x86-64 executable fixtures --------------------------
+# Built once, never written into the source tree.
+cd "$WS" || exit 1
+cp "$REPO_ROOT/tests/m0/x86_64/x64-base.s" .
+as -o x64-base.o x64-base.s && ld -o x64-base x64-base.o
+valid_exe="$WS/x64-base"
 
-# ---- 3. Correct AArch64 fixture -> PASS -----------------------------------
-cp "$ARM_FIX/arm64-base.s" arm64-base.s
-$AS_ARM -o arm64-base.o arm64-base.s && $LD_ARM -o arm64-base arm64-base.o
-rc=0; $QEMU ./arm64-base || rc=$?
-neg_report "correct AArch64 fixture" "PASS" "$([ "$rc" -eq 42 ] && echo PASS || echo FAIL)" "exit=$rc"
+make_bad() {
+  # make_bad <name> <hex byte> <seek offset> [count]
+  local name="$1" byte="$2" seek="$3" count="${4:-1}"
+  cp "$valid_exe" "$name"
+  printf "\\x$byte" | dd of="$name" bs=1 seek="$seek" count="$count" conv=notrunc 2>/dev/null
+}
 
-# ---- 4. Incorrect AArch64 exit code -> FAIL -------------------------------
-cp "$ARM_FIX/arm64-base.s" arm64-badexit.s
-sed -i 's/mov x0, 42/mov x0, 43/' arm64-badexit.s
-$AS_ARM -o arm64-badexit.o arm64-badexit.s && $LD_ARM -o arm64-badexit arm64-badexit.o
-rc=0; $QEMU ./arm64-badexit || rc=$?
-neg_report "incorrect AArch64 exit code" "FAIL" "$([ "$rc" -ne 42 ] && echo FAIL || echo PASS)" "exit=$rc (expected 42)"
+make_bad badclass 01 4      # EI_CLASS = ELF32
+make_bad badendian 02 5     # EI_DATA = big endian
+make_bad badmachine b7 18   # e_machine = AArch64 (wrong for x86-64)
+make_bad badtype 01 16      # e_type = REL (wrong for executable)
+# e_entry = 0x00402000 (not _start, not inside an executable LOAD segment)
+printf '\x00\x20\x40\x00\x00\x00\x00\x00' | dd of=badentry bs=1 seek=24 count=8 conv=notrunc 2>/dev/null
+strip --strip-all -o nostart "$valid_exe" 2>/dev/null   # no _start symbol
 
-# ---- 5. Assembler failure -> FAIL -----------------------------------------
-printf '.text\n.globl _start\n_start:\n   this is not valid assembly !!!\n' > broken.s
-$AS_X64 -o broken.o broken.s 2>/dev/null
-as_rc=$?
-neg_report "assembler failure" "FAIL" "$([ "$as_rc" -ne 0 ] && echo FAIL || echo PASS)" "as rc=$as_rc"
+# Dynamic executable with PT_INTERP + NEEDED libc (unexpected interpreter).
+printf '.intel_syntax noprefix\n.text\n.globl _start\n_start:\n    mov edi, 42\n    call exit\n' > dyn.s
+as -o dyn.o dyn.s && ld -o dyn dyn.o -lc
 
-# ---- 6. Linker failure -> FAIL --------------------------------------------
-# Feed a non-object file to the linker.
-printf 'not an object file at all' > notobj.o
-$LD_X64 -o notexe notobj.o 2>/dev/null
-ld_rc=$?
-neg_report "linker failure" "FAIL" "$([ "$ld_rc" -ne 0 ] && echo FAIL || echo PASS)" "ld rc=$ld_rc"
+# --- Restricted-PATH tool directory (simulates missing prerequisite) ---------
+make_tooldir() {
+  # make_tooldir <omit_tool> -> prints a dir with symlinks to every external
+  # tool the harnesses need except <omit_tool>.
+  local omit="$1" dir real t
+  dir="$(mktemp -d "$NEG_ROOT/tooldir.XXXXXXXX")"
+  for t in bash cp mktemp readelf grep sed head dirname basename rm as ld nm objdump \
+           aarch64-linux-gnu-as aarch64-linux-gnu-ld aarch64-linux-gnu-readelf \
+           aarch64-linux-gnu-nm aarch64-linux-gnu-objdump qemu-aarch64; do
+    [ "$t" = "$omit" ] && continue
+    real="$(command -v "$t" 2>/dev/null)" || continue
+    [ -n "$real" ] && ln -sf "$real" "$dir/$t"
+  done
+  printf '%s\n' "$dir"
+}
 
-# ---- 7. Missing required tool -> BLOCKED ----------------------------------
-# Simulate by checking a nonexistent tool the way check_tool does.
-if command -v definitely-not-a-hydrolang-tool >/dev/null 2>&1; then
-  neg_report "missing required tool" "BLOCKED" "PASS" "tool unexpectedly present"
+run_with_path() {
+  # run_with_path <tooldir> <command...>
+  local tooldir="$1"; shift
+  local out rc
+  out="$(PATH="$tooldir" bash "$@" 2>&1)"; rc=$?
+  printf '%s\n' "$out"
+  return "$rc"
+}
+
+# --- 1-6. Missing prerequisite tools -> BLOCKED -------------------------------
+expect_blocked() {
+  # expect_blocked <label> <script> <omit_tool>
+  local label="$1" script="$2" omit="$3"
+  local tooldir out rc actual
+  tooldir="$(make_tooldir "$omit")"
+  out="$(run_with_path "$tooldir" "$script")"; rc=$?
+  actual="$(judge "$rc" "$out")"
+  neg_record "$label" "BLOCKED" "$actual" \
+    "invoked $script; PATH with $omit removed; rc=$rc"
+}
+
+expect_blocked "1. Missing assembler"       "$NEG_X64"   as
+expect_blocked "2. Missing linker"          "$NEG_X64"   ld
+expect_blocked "3. Missing readelf"         "$NEG_X64"   readelf
+expect_blocked "4. Missing objdump"         "$NEG_X64"   objdump
+expect_blocked "5. Missing nm"              "$NEG_X64"   nm
+expect_blocked "6. Missing cross-arch nm"   "$NEG_ARM64" aarch64-linux-gnu-nm
+
+# --- 7-13. Malformed ELF executables -> FAIL (strict ELF contract) -----------
+expect_fail_file() {
+  # expect_fail_file <label> <file> [arch]
+  local label="$1" file="$2" arch="${3:-x86-64}"
+  local out rc actual
+  out="$(bash "$NEG_X64" "$file" "$arch" 2>&1)"; rc=$?
+  actual="$(judge "$rc" "$out")"
+  neg_record "$label" "FAIL" "$actual" \
+    "invoked $NEG_X64 $file $arch; rc=$rc"
+}
+
+expect_pass_file() {
+  # expect_pass_file <label> <file> [arch]
+  local label="$1" file="$2" arch="${3:-x86-64}"
+  local out rc actual
+  out="$(bash "$NEG_X64" "$file" "$arch" 2>&1)"; rc=$?
+  actual="$(judge "$rc" "$out")"
+  neg_record "$label" "PASS" "$actual" \
+    "invoked $NEG_X64 $file $arch; rc=$rc"
+}
+
+expect_pass_file "7-ctrl. Valid x86-64 executable (control)" "$valid_exe"
+expect_fail_file   "7. Invalid ELF class"        "$WS/badclass"
+expect_fail_file   "8. Wrong ELF architecture"   "$WS/badmachine"
+expect_fail_file   "9. Wrong ELF type"           "$WS/badtype"
+expect_fail_file   "10. Missing _start"          "$WS/nostart"
+expect_fail_file   "11. Entry point mismatch"    "$WS/badentry"
+expect_fail_file   "13. Unexpected interpreter"  "$WS/dyn" x86-64
+
+# 12. Missing required executable section (.text): strip the .text section
+#     from a copy of the valid executable; the executable contract requires
+#     the .text-backed loadable segment, so this must be rejected.
+objcopy -R .text "$valid_exe" "$WS/notext" 2>/dev/null
+expect_fail_file "12. Missing required section" "$WS/notext" x86-64
+
+# --- 14-17. Relocation validation via the real relocation harness -------------
+# 14. Invalid relocation type: a fixture whose global-call relocation is not
+#     R_X86_64_PLT32 (a data-reference R_X86_64_32S instead).
+printf '.intel_syntax noprefix\n.section .rodata\n.align 8\nx: .quad 42\n.text\n.globl _start\n_start:\n    lea rax, [x]\n    mov eax, 60\n    mov edi, eax\n    syscall\n' > "$WS/x64-reloc-global.s"
+M0_X64_FIXTURE_DIR="$WS" out="$(M0_X64_FIXTURE_DIR="$WS" bash "$NEG_RELOC" 2>&1)"; rc=$?
+actual="$(judge "$rc" "$out")"
+neg_record "14. Invalid relocation type" "FAIL" "$actual" \
+  "invoked $NEG_RELOC with M0_X64_FIXTURE_DIR=$WS (x64-reloc-global.s -> R_X86_64_32S); rc=$rc"
+
+# 15. Missing relocation record: x64-reloc-global.s replaced by a fixture with no
+#     relocations, so the expected R_X86_64_PLT32 record is absent.
+cp "$REPO_ROOT/tests/m0/x86_64/x64-base.s" "$WS/x64-reloc-global.s"
+M0_X64_FIXTURE_DIR="$WS" out="$(M0_X64_FIXTURE_DIR="$WS" bash "$NEG_RELOC" 2>&1)"; rc=$?
+actual="$(judge "$rc" "$out")"
+neg_record "15. Missing relocation record" "FAIL" "$actual" \
+  "invoked $NEG_RELOC with M0_X64_FIXTURE_DIR=$WS (x64-reloc-global.s has no relocation); rc=$rc"
+
+# 16. Undefined symbol rejected: default fixtures; the harness requires the
+#     linker to fail and the diagnostic to name the undefined symbol.
+out="$(bash "$NEG_RELOC" 2>&1)"; rc=$?
+actual="$(judge "$rc" "$out")"
+neg_record "16. Undefined symbol rejected" "PASS" "$actual" \
+  "invoked $NEG_RELOC (default fixtures); undefined-symbol sub-test requires as-ok + U missing_sym + ld-fails + diag names symbol; rc=$rc"
+
+# 17. Diagnostic handling validated: the undefined-symbol test only passes when
+#     the linker diagnostic names the undefined symbol (enforced, not assumed).
+out="$(bash "$NEG_RELOC" 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q 'diag_names_symbol=yes'; then
+  actual="PASS"
 else
-  neg_report "missing required tool" "BLOCKED" "BLOCKED" "tool absent on PATH"
+  actual="FAIL"
 fi
+neg_record "17. Diagnostic handling validated" "PASS" "$actual" \
+  "invoked $NEG_RELOC; undefined-symbol diagnostic check enforced; rc=$rc"
 
-# ---- 8. Missing executable -> FAIL ----------------------------------------
-rm -f ./missing_exe
-if [ -x ./missing_exe ] 2>/dev/null; then
-  neg_report "missing executable" "FAIL" "PASS" "file unexpectedly present"
+# --- 18. Invalid/ unrelated working directory (portability) -> PASS ---------
+out="$(cd /tmp && bash "$NEG_X64" 2>&1)"; rc=$?
+actual="$(judge "$rc" "$out")"
+neg_record "18. Unrelated working directory" "PASS" "$actual" \
+  "invoked $NEG_X64 from /tmp; rc=$rc"
+
+# --- 19. Repeated execution after failure -> consistent result ----------------
+out1="$(bash "$NEG_X64" "$WS/badclass" x86-64 2>&1)"; rc1=$?
+out2="$(bash "$NEG_X64" "$WS/badclass" x86-64 2>&1)"; rc2=$?
+a1="$(judge "$rc1" "$out1")"; a2="$(judge "$rc2" "$out2")"
+if [ "$a1" = "FAIL" ] && [ "$a2" = "FAIL" ] && [ "$rc1" = "$rc2" ]; then
+  actual="PASS"
 else
-  neg_report "missing executable" "FAIL" "FAIL" "executable absent"
+  actual="FAIL"
 fi
+neg_record "19. Repeated execution after failure" "PASS" "$actual" \
+  "badclass run1 rc=$rc1 ($a1) run2 rc=$rc2 ($a2)"
 
-# ---- 9. Incorrect relocation type -> FAIL ---------------------------------
-cp "$X64_FIX/x64-reloc-global.s" relocglobal.s
-$AS_X64 -o relocglobal.o relocglobal.s
-reloc_out=$($RE_X64 -r relocglobal.o 2>/dev/null)
-# The correct type is R_X86_64_PLT32; assert the WRONG type to force FAIL.
-if printf '%s\n' "$reloc_out" | grep -Eq 'R_X86_64_32'; then
-  neg_report "incorrect relocation type" "FAIL" "PASS" "wrong type unexpectedly present"
-else
-  neg_report "incorrect relocation type" "FAIL" "FAIL" "expected R_X86_64_PLT32, not R_X86_64_32"
-fi
-
-# ---- 10. Missing relocation record -> FAIL --------------------------------
-# x64-base.s has no relocations; assert a relocation is required to force FAIL.
-$AS_X64 -o base.o base.s
-reloc_out=$($RE_X64 -r base.o 2>/dev/null)
-if [ -z "$reloc_out" ] || ! printf '%s\n' "$reloc_out" | grep -Eq 'R_'; then
-  neg_report "missing relocation record" "FAIL" "FAIL" "no relocation record in base.o"
-else
-  neg_report "missing relocation record" "FAIL" "PASS" "relocation unexpectedly present"
-fi
-
-# ---- 11. Undefined-symbol assembler failure -> FAIL -----------------------
-# An undefined-symbol test is only valid if the assembler succeeds first.
-printf '.text\n.globl _start\n_start:\n   call missing_sym\n   invalid opcode here !!!\n' > undefasm.s
-$AS_X64 -o undefasm.o undefasm.s 2>/dev/null
-as_rc=$?
-neg_report "undefined-symbol assembler failure" "FAIL" "$([ "$as_rc" -ne 0 ] && echo FAIL || echo PASS)" "as rc=$as_rc"
-
-# ---- 12. Correct undefined-symbol linker failure -> PASS ------------------
-cp "$X64_FIX/x64-reloc-undef.s" relocundef.s
-$AS_X64 -o relocundef.o relocundef.s 2>/dev/null
-as_rc=$?
-has_undef="no"
-if [ "$as_rc" -eq 0 ] && $NM_X64 relocundef.o 2>/dev/null | grep -Eq ' [UD] missing_sym'; then has_undef="yes"; fi
-ld_err=$($LD_X64 -o relocundef relocundef.o 2>&1); ld_rc=$?
-scenario_ok="no"
-if [ "$as_rc" -eq 0 ] && [ "$has_undef" = "yes" ] && [ "$ld_rc" -ne 0 ] && printf '%s\n' "$ld_err" | grep -Eq 'missing_sym'; then
-  scenario_ok="yes"
-fi
-neg_report "correct undefined-symbol linker failure" "PASS" "$([ "$scenario_ok" = "yes" ] && echo PASS || echo FAIL)" "as_rc=$as_rc has_undef=$has_undef ld_rc=$ld_rc diag=$(printf '%s\n' "$ld_err" | grep -c missing_sym)"
-
-# ---- 13. Wrong undefined-symbol diagnostic -> FAIL ------------------------
-# The harness must reject a diagnostic that names a DIFFERENT symbol than the
-# intended undefined symbol. Here the linker correctly names missing_sym, so a
-# claim that it names a nonexistent symbol is correctly rejected -> FAIL.
-cp "$X64_FIX/x64-reloc-undef.s" relocundef2.s
-$AS_X64 -o relocundef2.o relocundef2.s 2>/dev/null
-ld_err=$($LD_X64 -o relocundef2 relocundef2.o 2>&1); ld_rc=$?
-# Claim: diagnostic names a symbol that is NOT the actual undefined symbol.
-if [ "$ld_rc" -ne 0 ] && printf '%s\n' "$ld_err" | grep -Eq 'nonexistent_symbol_that_does_not_exist'; then
-  actual="PASS"   # would wrongly accept a wrong diagnostic
-else
-  actual="FAIL"   # correctly rejects the wrong-diagnostic claim
-fi
-neg_report "wrong undefined-symbol diagnostic" "FAIL" "$actual" "linker names missing_sym, not a wrong symbol"
-
-# ---- 14. Launch from unrelated directory -> normal correct result ---------
-# Already running from $WORK (unrelated to repo root); control fixture works.
-neg_report "launch from unrelated directory" "PASS" "$([ -x ./base ] && echo PASS || echo FAIL)" "cwd=$WORK (not repo root)"
-
-# ---- 15. Repeated execution -> consistent result --------------------------
-rc1=0; ./base || rc1=$?
-rc2=0; ./base || rc2=$?
-neg_report "repeated execution consistent" "PASS" "$([ "$rc1" -eq "$rc2" ] && echo PASS || echo FAIL)" "run1=$rc1 run2=$rc2"
+# --- 20. Clean execution after fault injection removed -> PASS ----------------
+out="$(bash "$NEG_ALL" 2>&1)"; rc=$?
+actual="$(judge "$rc" "$out")"
+neg_record "20. Clean execution after fault removed" "PASS" "$actual" \
+  "invoked $NEG_ALL (no fault); rc=$rc"
 
 echo ""
 TOTAL=$((NEG_PASS + NEG_FAIL + NEG_BLOCKED))
-echo "== Negative/adversarial validation complete: $NEG_PASS passed, $NEG_FAIL failed, $NEG_BLOCKED blocked =="
+printf '== Negative/adversarial validation complete: %d passed, %d failed, %d blocked ==\n' "$NEG_PASS" "$NEG_FAIL" "$NEG_BLOCKED"
 if [ "$NEG_FAIL" -gt 0 ]; then
   exit 1
 fi

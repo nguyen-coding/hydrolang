@@ -1,9 +1,9 @@
-# Hydrolang — M0 Toolchain Validation (Session 02.2 closure)
+# Hydrolang — M0 Toolchain Validation (Session 02.4 closure)
 
 - **Milestone:** M0 — Toolchain Validation & ABI Verification (GATE for M1)
-- **Status:** COMPLETE (Session 02.2 — repair, independent verification, negative/adversarial testing, documentation reconciliation)
-- **Session:** 02.2 (builds on Session 02 and Session 02.1 harness repair)
-- **Scope:** Validate the GNU toolchain path for both targets (x86-64 native, AArch64 cross) and the calling-convention assumptions in `docs/ABI.md`. No compiler lexer/parser/IR/backend/runtime/stdlib code is implemented in this session (M1 = Lexer is the next permitted milestone).
+- **Status:** COMPLETE (Session 02.2 closure, hardened and re-validated in Session 02.4)
+- **Session:** 02.4 (builds on Session 02, 02.1, 02.2 and 02.3 harness repair)
+- **Scope:** Validate the GNU toolchain path for both targets (x86-64 native, AArch64 cross) and the calling-convention assumptions in `docs/ABI.md`. Session 02.4 added strict ELF executable validation, exact AArch64 relocation checks, and real end-to-end adversarial (negative) testing against the actual harness scripts. No compiler lexer/parser/IR/backend/runtime/stdlib code is implemented in this session (M1 = Lexer is the next permitted milestone).
 - **Scope boundary:** M0 proves the toolchain and the M0 ABI probes only. It does NOT prove a complete Hydrolang compiler, full C interoperability, full SysV/AAPCS64 coverage for every type, struct-by-value, floating-point arguments, runtime/stdlib correctness, M1 Lexer, or production backend correctness. Deferred items are listed in §I.
 
 ---
@@ -266,12 +266,28 @@ A harness that reports a failed test but returns exit code zero is defective —
 | Triggers | push / pull_request to `main` |
 | Steps | checkout; install `binutils-aarch64-linux-gnu` + `qemu-user`; toolchain version print; `bash -n` on all M0 scripts; `bash tests/m0/scripts/run_all.sh`; `bash tests/m0/scripts/negative_tests.sh`; upload logs on failure |
 | Dependencies installed | Only `binutils-aarch64-linux-gnu` and `qemu-user` (x86-64 binutils pre-installed on ubuntu-latest). No GCC/Clang/LLVM/QEMU-system-emulation. |
-| Local validation | `bash -n` passes on all scripts; `run_all.sh` exits 0; `negative_tests.sh` exits 0 |
-| GitHub Actions run | **success** — run #3 at https://github.com/nguyen-coding/hydrolang/actions/runs/52091590867 for commit `dfb8504` (x86-64 native + AArch64 cross + QEMU; `run_all.sh` and `negative_tests.sh` both passed). CI status recorded separately from manual test results. |
+| Local validation (Session 02.4, this cloud Linux environment) | `bash -n` passes on all scripts; `run_all.sh` exits 0; `negative_tests.sh` exits 0; strict ELF validation and exact relocation checks executed and passed |
+| GitHub Actions (baseline commit `dfb8504`) | The prior claim of a verified run #3 could not be independently confirmed in this session and is therefore not asserted as confirmed evidence. Remote acceptance is pending the Session 02.4 push (Phase 8), at which point the exact workflow run ID, URL, and job results will be recorded. |
+| GitHub Actions (Session 02.4) | Pending — to be recorded only after the final 02.4 commit is pushed and the workflow run is inspected (Phase 8). |
 
-Nothing is installed on the developer's local Windows machine for CI purposes.
+Nothing is installed on the developer's local Windows machine for CI purposes. A successful cloud/Ubuntu CI run does NOT prove the local Windows 10 machine has a working toolchain; Windows host readiness remains a separate, unverified acceptance claim.
 
----
+## 16. Session 02.4 changes (M0 hardening and acceptance)
+
+Session 02.4 resolved the remaining M0 validation-gap findings (F-02.3-01 through F-02.3-04) identified in the independent review of Session 02.3:
+
+|| Finding | Severity | Resolution |
+||---|---|---|
+|| F-02.3-01 Incomplete ELF executable validation | P0 | Hardened `run_x86_64.sh` and `run_aarch64.sh` with a strict `validate_executable` contract: ELF class == ELF64, data == little-endian, type == EXEC, machine == target arch, entry point present+nonzero, `_start` present as defined `T` symbol, entry point == `_start` address, LOAD segment present with entry inside an executable LOAD segment, no PT_INTERP / PT_DYNAMIC (static contract), required `.text` section. Added an argument-driven validation mode so malformed executables can be rejected end-to-end. |
+|| F-02.3-02 Negative tests not end-to-end | P0 | Rewrote `negative_tests.sh` to invoke the real harness scripts (`run_x86_64.sh`, `run_aarch64.sh`, `run_reloc.sh`, `run_all.sh`) with faults injected via isolated temp workspaces, PATH-restricted tool directories, and controlled malformed fixtures. All 20 mandatory scenarios execute against the actual harness and report exit code + diagnostic together. |
+|| F-02.3-03 AArch64 relocation matching too permissive | P1 | `run_reloc.sh` now uses `readelf -r -W` to emit exact relocation names and requires exactly `R_AARCH64_ADR_PREL_PG_HI21`, `R_AARCH64_ADD_ABS_LO12_NC`, `R_AARCH64_CALL26` (default `readelf -r` truncates these to `R_AARCH64_ADR_PRE` / `R_AARCH64_ADD_ABS`, which are now rejected). Relocation symbol names are verified exact; undefined symbols still matched with exact `U` type. |
+|| F-02.3-04 Stale CI status in docs | P1 | Reconciled `docs/M0_TOOLCHAIN_VALIDATION.md`: removed the unverifiable prior run #3 CI claim, separated local evidence from GitHub Actions evidence, marked Session 02.4 CI pending until the Phase 8 push, and kept Windows host readiness as a separate unverified claim. |
+
+## 17. What M0 does and does not prove
+
+M0 validates that the GNU toolchain (assembler, linker, readelf, nm, objdump) works on both x86-64 (native) and AArch64 (cross + QEMU user-mode), that minimal static non-PIE executables link and run, that the M0 ABI probes (argument passing, stack arguments, callee-saved registers, alignment, truncation) hold, that relocations and undefined-symbol link failure behave correctly, and that the test harness itself reports PASS/FAIL/BLOCKED honestly with no false-PASS paths through the identified mechanisms.
+
+M0 does NOT prove: a complete Hydrolang compiler, the Hydrolang lexer/parser/IR/backends, the runtime or stdlib (`println`), full C interoperability, struct-by-value, floating-point arguments, variadic functions, dynamic linking or static-PIE, `.note.GNU-stack` emission (a backend concern at M5/M6), or full SysV/AAPCS64 coverage for every type. Those are deferred to M1/M5/M6. M0 evidence is valid for the cloud Linux environment in which it was executed; it is not transferable to the developer's local Windows 10 machine without separate toolchain installation and verification.
 
 ## 12. Test execution matrix
 
