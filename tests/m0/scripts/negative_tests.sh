@@ -162,6 +162,7 @@ expect_pass_file() {
 
 expect_pass_file "7-ctrl. Valid x86-64 executable (control)" "$valid_exe"
 expect_fail_file   "7. Invalid ELF class"        "$WS/badclass"
+expect_fail_file   "7b. Wrong byte order"        "$WS/badendian"
 expect_fail_file   "8. Wrong ELF architecture"   "$WS/badmachine"
 expect_fail_file   "9. Wrong ELF type"           "$WS/badtype"
 expect_fail_file   "10. Missing _start"          "$WS/nostart"
