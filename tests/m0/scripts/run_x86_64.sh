@@ -90,6 +90,7 @@ validate_executable() {
   # --- Program headers ---
   local prog_wide load_lines exec_seg_has_entry=no
   prog_wide=$(readelf -l -W "$file" 2>/dev/null) || { fail "readelf -l failed"; }
+  [ -n "$prog_wide" ] || fail "no program headers (e_phnum=0 or corrupt ELF)"
   if [ -n "$prog_wide" ]; then
     load_lines=$(printf '%s\n' "$prog_wide" | grep -E '^[[:space:]]*LOAD[[:space:]]')
     [ -n "$load_lines" ] || fail "no LOAD program segment"

@@ -188,9 +188,9 @@ if [ "$obj_valid" = "no" ]; then
   report "RELOC-X64-05" "x86-64" "undefined symbol: assembler must succeed + object valid" "x64-reloc-undef.s" \
     "$AS -o reloc-undef.o x64-reloc-undef.s" "$as_rc" "0" "assembler failed (rc=$as_rc) — not a valid undefined-symbol test" "FAIL"
 else
-  # Require exactly the undefined U symbol type (not D).
+  # Require exactly the undefined U symbol type (not D), with anchored symbol name.
   has_undef="no"
-  if $NM reloc-undef.o 2>/dev/null | grep -Eq ' [U] missing_sym'; then has_undef="yes"; fi
+  if $NM reloc-undef.o 2>/dev/null | grep -Eq '(^|[[:space:]])U missing_sym$'; then has_undef="yes"; fi
   if [ "$has_undef" = "no" ]; then
     report "RELOC-X64-05" "x86-64" "undefined symbol: object contains undefined 'missing_sym' (U type)" "x64-reloc-undef.s" \
       "$NM reloc-undef.o" "1" "0" "undefined symbol 'missing_sym' not found in object" "FAIL"
@@ -201,7 +201,10 @@ else
         "$LD -o reloc-undef reloc-undef.o" "$ld_rc" "nonzero" "linker unexpectedly succeeded" "FAIL"
     else
       diag_ok="no"
-      if printf '%s\n' "$ld_err" | grep -Eq 'missing_sym'; then diag_ok="yes"; fi
+      # Diagnostic must name the exact undefined symbol, not just contain it as a substring.
+      # GNU ld emits `undefined reference to 'missing_sym'`; check for the symbol
+      # followed by a closing quote or end of line.
+      if printf '%s\n' "$ld_err" | grep -q "missing_sym'" || printf '%s\n' "$ld_err" | grep -q 'missing_sym$'; then diag_ok="yes"; fi
       report "RELOC-X64-05" "x86-64" "undefined symbol: assembler OK + object has U missing_sym + linker fails + diagnostic names symbol" "x64-reloc-undef.s" \
         "$AS -o reloc-undef.o x64-reloc-undef.s; $LD -o reloc-undef reloc-undef.o" "$ld_rc" "nonzero" "assembler rc=$as_rc object=yes undefined=missing_sym link_rc=$ld_rc diag_names_symbol=$diag_ok" "$([ "$diag_ok" = "yes" ] && echo PASS || echo FAIL)"
     fi
@@ -319,9 +322,9 @@ if [ "$obj_valid" = "no" ]; then
   report "RELOC-ARM64-05" "aarch64" "undefined symbol: assembler must succeed + object valid" "arm64-reloc-undef.s" \
     "$AS -o reloc-undef.o arm64-reloc-undef.s" "$as_rc" "0" "assembler failed (rc=$as_rc) — not a valid undefined-symbol test" "FAIL"
 else
-  # Require exactly the undefined U symbol type (not D).
+  # Require exactly the undefined U symbol type (not D), with anchored symbol name.
   has_undef="no"
-  if $NM reloc-undef.o 2>/dev/null | grep -Eq ' [U] missing_sym'; then has_undef="yes"; fi
+  if $NM reloc-undef.o 2>/dev/null | grep -Eq '(^|[[:space:]])U missing_sym$'; then has_undef="yes"; fi
   if [ "$has_undef" = "no" ]; then
     report "RELOC-ARM64-05" "aarch64" "undefined symbol: object contains undefined 'missing_sym' (U type)" "arm64-reloc-undef.s" \
       "$NM reloc-undef.o" "1" "0" "undefined symbol 'missing_sym' not found in object" "FAIL"
@@ -332,7 +335,10 @@ else
         "$LD -o reloc-undef reloc-undef.o" "$ld_rc" "nonzero" "linker unexpectedly succeeded" "FAIL"
     else
       diag_ok="no"
-      if printf '%s\n' "$ld_err" | grep -Eq 'missing_sym'; then diag_ok="yes"; fi
+      # Diagnostic must name the exact undefined symbol, not just contain it as a substring.
+      # GNU ld emits `undefined reference to 'missing_sym'`; check for the symbol
+      # followed by a closing quote or end of line.
+      if printf '%s\n' "$ld_err" | grep -q "missing_sym'" || printf '%s\n' "$ld_err" | grep -q 'missing_sym$'; then diag_ok="yes"; fi
       report "RELOC-ARM64-05" "aarch64" "undefined symbol: assembler OK + object has U missing_sym + linker fails + diagnostic names symbol" "arm64-reloc-undef.s" \
         "$AS -o reloc-undef.o arm64-reloc-undef.s; $LD -o reloc-undef reloc-undef.o" "$ld_rc" "nonzero" "assembler rc=$as_rc object=yes undefined=missing_sym link_rc=$ld_rc diag_names_symbol=$diag_ok" "$([ "$diag_ok" = "yes" ] && echo PASS || echo FAIL)"
     fi
