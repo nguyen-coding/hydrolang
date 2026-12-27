@@ -267,7 +267,7 @@ A harness that reports a failed test but returns exit code zero is defective —
 | Steps | checkout; install `binutils-aarch64-linux-gnu` + `qemu-user`; toolchain version print; `bash -n` on all M0 scripts; `bash tests/m0/scripts/run_all.sh`; `bash tests/m0/scripts/negative_tests.sh`; upload logs on failure |
 | Dependencies installed | Only `binutils-aarch64-linux-gnu` and `qemu-user` (x86-64 binutils pre-installed on ubuntu-latest). No GCC/Clang/LLVM/QEMU-system-emulation. |
 | Local validation | `bash -n` passes on all scripts; `run_all.sh` exits 0; `negative_tests.sh` exits 0 |
-| GitHub Actions run | Workflow file added; **not yet triggered via GitHub Actions** (no actual run URL yet). Per project rules, a workflow file without a successful run is not a CI PASS. CI status is recorded separately from manual test results and will be confirmed on the first GitHub Actions run. |
+| GitHub Actions run | **success** — run #3 at https://github.com/nguyen-coding/hydrolang/actions/runs/52091590867 for commit `dfb8504` (x86-64 native + AArch64 cross + QEMU; `run_all.sh` and `negative_tests.sh` both passed). CI status recorded separately from manual test results. |
 
 Nothing is installed on the developer's local Windows machine for CI purposes.
 
@@ -347,12 +347,12 @@ All tests executed, exit code 0, result PASS — unless noted BLOCKED (none obse
 | Negative testing | PASS (15/15) | PASS (15/15) | ✅ | negative_tests.sh |
 | Portability | PASS | PASS | ✅ | run from /tmp, no hardcoded paths |
 | Reproducibility | PASS | PASS | ✅ | identical output across runs |
-| CI | — | — | ⚠️ workflow added, not yet run via GitHub Actions | `.github/workflows/m0.yml`, local validation passes |
+| CI | PASS | PASS | ✅ | GitHub Actions run #3 success at https://github.com/nguyen-coding/hydrolang/actions/runs/52091590867 for commit `dfb8504` |
 | Documentation | PASS | PASS | ✅ | §H below |
 | Sub-agent review (A–D) | completed | completed | ✅ | independent reports |
 | Adversarial review (E) | Completed | Completed | ✅ | all 10 attack scenarios correctly detected (FAIL/BLOCKED); F-02-06 false-PASS path found and fixed; no remaining false-PASS path |
 
-**Final status: M0 COMPLETE** for the cloud Linux validation environment (x86-64 native + AArch64 cross under QEMU), with executed evidence on all mandatory acceptance conditions. CI workflow defined and locally validated; GitHub Actions run pending. Not transferable to the developer's Windows 10 machine without separate toolchain installation and verification.
+**Final status: M0 COMPLETE** for the cloud Linux validation environment (x86-64 native + AArch64 cross under QEMU), with executed evidence on all mandatory acceptance conditions. CI workflow defined and **verified via GitHub Actions run #3 (success)** at https://github.com/nguyen-coding/hydrolang/actions/runs/52091590867 for commit `dfb8504`. Not transferable to the developer's Windows 10 machine without separate toolchain installation and verification.
 
 ---
 
@@ -387,7 +387,7 @@ All sub-agent reviews were read-only on the repository; no repo files were modif
 
 ## I. Remaining limitations / deferred
 
-- CI via GitHub Actions: workflow added and locally validated, but not yet executed on GitHub (no run URL). Will be confirmed on the first GitHub Actions run.
+- CI via GitHub Actions: **success** — run #3 at https://github.com/nguyen-coding/hydrolang/actions/runs/52091590867 for commit `dfb8504`. Validates toolchain installation, bash syntax, full M0 suite, end-to-end negative tests, and nonzero exit propagation on both x86-64 and AArch64.
 - Sub-agent E adversarial verdict: Completed — all 10 attack scenarios detected; F-02-06 false-PASS path fixed.
 - Deferred ABI functionality (not claimed by M0): struct-by-value, floating-point arguments/returns, variadic functions, register-classified structs, full C interoperability, dynamic linking / static-PIE, `.note.GNU-stack` emission (backend requirement at M5/M6), runtime/stdlib (`println`), M1 Lexer and beyond.
 - M0 result is valid for the cloud Linux environment only; the developer's Windows 10 machine has no toolchain and M0 was not run there.
