@@ -125,7 +125,7 @@ if [ "$as_rc" -ne 0 ] || [ ! -f reloc-global.o ]; then
     "$AS -o reloc-global.o x64-reloc-global.s" "$as_rc" "0" "assembler failed (rc=$as_rc) object=$([ -f reloc-global.o ] && echo yes || echo no)" "FAIL"
 else
   reloc_out=$($RE -r -W reloc-global.o 2>/dev/null) || reloc_out=""
-  if printf '%s\n' "$reloc_out" | grep -Eq 'R_X86_64_PLT32'; then
+  if printf '%s\n' "$reloc_out" | grep -Eq 'R_X86_64_PLT32[[:space:]]+[0-9a-fx]+[[:space:]]+get_value[[:space:]]'; then
     $LD -o reloc-global reloc-global.o
     ld_rc=$?
     if [ "$ld_rc" -ne 0 ] || [ ! -f reloc-global ]; then
@@ -156,7 +156,7 @@ if [ "$as_rc" -ne 0 ] || [ ! -f reloc-data.o ]; then
     "$AS -o reloc-data.o x64-reloc-data.s" "$as_rc" "0" "assembler failed (rc=$as_rc) object=$([ -f reloc-data.o ] && echo yes || echo no)" "FAIL"
 else
   reloc_out=$($RE -r -W reloc-data.o 2>/dev/null) || reloc_out=""
-  if printf '%s\n' "$reloc_out" | grep -Eq 'R_X86_64_32S'; then
+  if printf '%s\n' "$reloc_out" | grep -Eq 'R_X86_64_32S[[:space:]]+[0-9a-fx]+[[:space:]]+\.rodata[[:space:]]'; then
     $LD -o reloc-data reloc-data.o
     ld_rc=$?
     if [ "$ld_rc" -ne 0 ] || [ ! -f reloc-data ]; then
@@ -249,7 +249,7 @@ if [ "$as_rc" -ne 0 ] || [ ! -f reloc-global.o ]; then
     "$AS -o reloc-global.o arm64-reloc-global.s" "$as_rc" "0" "assembler failed (rc=$as_rc) object=$([ -f reloc-global.o ] && echo yes || echo no)" "FAIL"
 else
   reloc_out=$($RE -r -W reloc-global.o 2>/dev/null) || reloc_out=""
-  if printf '%s\n' "$reloc_out" | grep -Eq 'R_AARCH64_CALL26'; then
+  if printf '%s\n' "$reloc_out" | grep -Eq 'R_AARCH64_CALL26[[:space:]]+[0-9a-fx]+[[:space:]]+get_value[[:space:]]'; then
     $LD -o reloc-global reloc-global.o
     ld_rc=$?
     if [ "$ld_rc" -ne 0 ] || [ ! -f reloc-global ]; then
@@ -285,8 +285,9 @@ else
   # Exact relocation names only (readelf -r -W emits full names; default
   # readelf -r truncates long names such as R_AARCH64_ADR_PRE / R_AARCH64_ADD_ABS).
   # Truncated or unrelated relocation names must be rejected.
-  printf '%s\n' "$reloc_out" | grep -Eq 'R_AARCH64_ADR_PREL_PG_HI21' && has_adr="yes"
-  printf '%s\n' "$reloc_out" | grep -Eq 'R_AARCH64_ADD_ABS_LO12_NC' && has_add="yes"
+  # Anchored to relocation entry lines: type name followed by info value and symbol name.
+  printf '%s\n' "$reloc_out" | grep -Eq 'R_AARCH64_ADR_PREL_PG_HI21[[:space:]]+[0-9a-fx]+[[:space:]]+\.rodata[[:space:]]' && has_adr="yes"
+  printf '%s\n' "$reloc_out" | grep -Eq 'R_AARCH64_ADD_ABS_LO12_NC[[:space:]]+[0-9a-fx]+[[:space:]]+\.rodata[[:space:]]' && has_add="yes"
   # Confirm relocation symbol names are exact.
   printf '%s\n' "$reloc_out" | grep -Eq 'R_AARCH64_ADR_PREL_PG_HI21[[:space:]].*[[:space:]]\.rodata[[:space:]]' && has_adr_sym="yes"
   printf '%s\n' "$reloc_out" | grep -Eq 'R_AARCH64_ADD_ABS_LO12_NC[[:space:]].*[[:space:]]\.rodata[[:space:]]' && has_add_sym="yes"
